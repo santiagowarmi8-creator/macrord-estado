@@ -1,0 +1,29 @@
+{
+ "updated": "2026-12-10",
+ "bots": {
+  "normal": {
+   "name": "MacroRD",
+   "version": "10.1.10",
+   "date": "2026-12-10",
+   "zip": "descargas/MacroRD-v4-celular.zip",
+   "notes": [
+    "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
+    "Navidad: luces, nieve y el trineo de Santa con la ilustración nueva.",
+    "Alquileres de bots por tiempo, con aviso antes de vencer.",
+    "Menos consultas al servidor: el bot gasta menos y sigue igual de rápido."
+   ]
+  },
+  "horario": {
+   "name": "MacroRD Horario",
+   "version": "10.5.6",
+   "date": "2026-12-10",
+   "zip": "descargas/MacroRD-Horario-v4-celular.zip",
+   "notes": [
+    "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
+    "Navidad: luces, nieve y el trineo de Santa con la ilustración nueva.",
+    "Alquileres de bots por tiempo, con aviso antes de vencer.",
+    "Menos consultas al servidor: el bot gasta menos y sigue igual de rápido."
+   ]
+  }
+ }
+}
