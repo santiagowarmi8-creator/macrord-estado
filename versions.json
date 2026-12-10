@@ -3,11 +3,12 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.11",
+   "version": "10.1.12",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
     "Editar anuncio desde el panel: ciudad, fotos, teléfono, headline y body (lo pone el bot en tu Mega).",
+    "Respeta las ciudades/estados que tu cuenta marcó como que no rentan.",
     "Si Mega pide captcha, el bot lo deja listo y tú lo escribes en el panel o en la PC.",
     "Avisa al celular cuando el anuncio se actualizó o si necesita captcha.",
     "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
@@ -16,11 +17,12 @@
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.7",
+   "version": "10.5.8",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
     "Editar anuncio desde el panel: ciudad, fotos, teléfono, headline y body (lo pone el bot en tu Mega).",
+    "Respeta las ciudades/estados que tu cuenta marcó como que no rentan.",
     "Si Mega pide captcha, el bot lo deja listo y tú lo escribes en el panel o en la PC.",
     "Avisa al celular cuando el anuncio se actualizó o si necesita captcha.",
     "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
