@@ -13,20 +13,9 @@
     "iv": "1fJfWGiM79sxWKSQ",
     "ct": "LYGIjiQOQqHTjtHyuqfSmabJRuT0Jfxm8JT9tpqgEyltRdkcH-Vmcs6Pwd8bS6OqAtyiPZqBzfZQ-XZqR9noFJWJ7mPAfDRFyS-tOWNu9uSNNlasLfbQp7qh5qNn5rbJ50wh7keuQtuhwp0uH67-OV5cpp2hoEny_xrztfiB5SwL7wtlw9jts-00BaRmdPftq-dx_75B9panlngFAvya_W-ZMxJvGhmENTgiuK39xlq78KZnjmKCKN33WrDk4EMVlk3JrXPS6_72zKWh-njs9or672wA2uqEe4qrvjpPU5GuV7E3IHfhdR4ID1hVLZlK6O_vnoOSTw8otowKl28cyZxDYEoEm5RzvFWFIGrYxrWrTd4b6Kg4GwhVAQQsL8wZynWDqphHq8JyNLfFvrxb94JcDQFmEQCtTY5JVoRxx5CpDpibXjAHxQA8A86PnJjUUvEnu4ZxzX9vljlv0i1pdYojK-xEUWSLIaTAK3WgQWXa6joH76Q3F2dphlS4nkLZZ9T31nig8BCn1UWZQKb-j4MnHKYywPRs-ABILMrZZ974F4ytDl4u4R_Z3u4Kh9BR4S80cCafKyVWDhj6aUC9Q9BRs59FUsVhAIkcfl9eJP0mHQBLjdk0nCbhT8afd65SyD_peWJE0We96CKX1LMyRLUtKD9YP3ejjwNLgRTg4KngqyB8zHmSW44"
    }
-  },
-  "a42fcce4a31986503de8e7bad3a810c0": {
-   "salt": "9K_a1XaOSHWnAYd5PAZqiQ",
-   "it": 310000,
-   "wk": {
-    "iv": "qn5Gh_z5F9GlUi6F",
-    "ct": "5omdzcBaU2ek_adJ-sZyocab6nn9dLUS-F9Vqaxq7lA-hpMmTobG_swHTF_44GzxXes-MOa88keQy7w"
-   },
-   "rev": "7MgIllzh",
-   "pend": true,
-   "em": "s***@gmail.com"
   }
  },
- "rev": 5,
+ "rev": 6,
  "mail": {
   "worker": "https://ghostrd-codigos.santiagowarmi8.workers.dev"
  }
