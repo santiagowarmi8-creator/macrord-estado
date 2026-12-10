@@ -17,16 +17,18 @@
   "a42fcce4a31986503de8e7bad3a810c0": {
    "salt": "BPP37VJOcsrK7IXV9PL8YQ",
    "it": 310000,
+   "rev": "FAkk6frb",
    "wk": {
     "iv": "9nL8_nAyvxZpp64H",
     "ct": "PEnUICGCBrezAzVo146zTOEqW1-3m8eUehvjM2WY4t1aVDlDlNtd9x9fPiYgsAWQdROkuLrhH5iOH74"
    },
-   "rev": "FAkk6frb",
-   "pend": true,
-   "em": "s***@gmail.com"
+   "data": {
+    "iv": "gl_ZKuYgoc3Ezobw",
+    "ct": "OBZXAcSjUAZ0YLfMQAv8Bp9vB564r39ajsOBiVml7HDZV1Abz7rzlyqYVL1fDMvrCoUdtkO5_Ql1wMAqb0kySyE5Qzh6Kef-gM2wMSEILMfbFThiD7r95SwPFq2ucRJzxCrB31n_Yk__nYNuP_XtodrWFA"
+   }
   }
  },
- "rev": 13,
+ "rev": 14,
  "mail": {
   "worker": "https://ghostrd-codigos.santiagowarmi8.workers.dev"
  }
