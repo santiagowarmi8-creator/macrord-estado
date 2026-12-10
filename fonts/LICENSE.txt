@@ -1,0 +1,3 @@
+Nunito (c) The Nunito Project Authors y Fredoka (c) The Fredoka Project Authors.
+Ambas fuentes se distribuyen bajo la SIL Open Font License 1.1 (https://openfontlicense.org).
+Se incluyen recortadas (subset latino) solo para que el panel se vea igual en cualquier PC.

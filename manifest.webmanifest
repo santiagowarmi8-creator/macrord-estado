@@ -1,0 +1,18 @@
+{
+  "name": "MacroRD · Estado en vivo",
+  "short_name": "MacroRD",
+  "description": "Mira tus subidas, descansos y la próxima subida de tu bot MacroRD, y recibe avisos en el celular.",
+  "lang": "es",
+  "id": "./",
+  "start_url": "./?src=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFF6EC",
+  "theme_color": "#F7A440",
+  "icons": [
+    {"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
