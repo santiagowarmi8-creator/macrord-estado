@@ -1,26 +1,26 @@
 {
- "updated": "2026-12-10",
+ "updated": "2026-12-11",
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.19",
+   "version": "10.1.20",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
+    "Arregla “La orden salió, pero el bot no contestó” cuando ntfy está lleno: el bot deja la respuesta en el panel por Cloudflare.",
     "Las órdenes del panel (prender, apagar, activar, horario y configuración) llegan por Cloudflare al instante, aunque ntfy esté lleno.",
-    "Aviso antes del apagado: a la 1:45 AM te llega “🌙 Tu bot se apaga a las 2 AM”.",
-    "El link de la extensión ya no cambia al reinstalar (ID fijo). Si reinstalas, el bot recupera solo su emparejamiento."
+    "Aviso antes del apagado: a la 1:45 AM te llega “🌙 Tu bot se apaga a las 2 AM”."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.15",
+   "version": "10.5.16",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
+    "Arregla “La orden salió, pero el bot no contestó” cuando ntfy está lleno: el bot deja la respuesta en el panel por Cloudflare.",
     "Las órdenes del panel (prender, apagar, activar, horario y configuración) llegan por Cloudflare al instante, aunque ntfy esté lleno.",
-    "Aviso antes del apagado: a la 1:45 AM te llega “🌙 Tu bot se apaga a las 2 AM”.",
-    "El link de la extensión ya no cambia al reinstalar (ID fijo). Si reinstalas, el bot recupera solo su emparejamiento."
+    "Aviso antes del apagado: a la 1:45 AM te llega “🌙 Tu bot se apaga a las 2 AM”."
    ]
   }
  }
