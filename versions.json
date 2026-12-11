@@ -3,11 +3,11 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.16",
+   "version": "10.1.17",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Las sub-cuentas solo pueden prender y apagar el bot: la configuración y el horario son solo del dueño.",
+    "Las sub-cuentas y los inquilinos solo pueden prender y apagar el bot: la configuración y el horario son solo del dueño.",
     "El bot ya no edita el anuncio; los cambios se guardan en la página y el dueño del bot los aplica en Mega.",
     "Avisa al celular del dueño cuando hay un “Cambio de anuncio pendiente”.",
     "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
@@ -16,11 +16,11 @@
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.12",
+   "version": "10.5.13",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Las sub-cuentas solo pueden prender y apagar el bot: la configuración y el horario son solo del dueño.",
+    "Las sub-cuentas y los inquilinos solo pueden prender y apagar el bot: la configuración y el horario son solo del dueño.",
     "El bot ya no edita el anuncio; los cambios se guardan en la página y el dueño del bot los aplica en Mega.",
     "Avisa al celular del dueño cuando hay un “Cambio de anuncio pendiente”.",
     "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
