@@ -3,28 +3,24 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.17",
+   "version": "10.1.19",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Las sub-cuentas y los inquilinos solo pueden prender y apagar el bot: la configuración y el horario son solo del dueño.",
-    "El bot ya no edita el anuncio; los cambios se guardan en la página y el dueño del bot los aplica en Mega.",
-    "Avisa al celular del dueño cuando hay un “Cambio de anuncio pendiente”.",
-    "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
-    "Navidad: luces, nieve y el trineo de Santa con la ilustración nueva."
+    "Las órdenes del panel (prender, apagar, activar, horario y configuración) llegan por Cloudflare al instante, aunque ntfy esté lleno.",
+    "Aviso antes del apagado: a la 1:45 AM te llega “🌙 Tu bot se apaga a las 2 AM”.",
+    "El link de la extensión ya no cambia al reinstalar (ID fijo). Si reinstalas, el bot recupera solo su emparejamiento."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.13",
+   "version": "10.5.15",
    "date": "2026-12-10",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Las sub-cuentas y los inquilinos solo pueden prender y apagar el bot: la configuración y el horario son solo del dueño.",
-    "El bot ya no edita el anuncio; los cambios se guardan en la página y el dueño del bot los aplica en Mega.",
-    "Avisa al celular del dueño cuando hay un “Cambio de anuncio pendiente”.",
-    "Avisa al celular y en el panel cuando Mega cierra la sesión (“Mega cerró sesión”).",
-    "Navidad: luces, nieve y el trineo de Santa con la ilustración nueva."
+    "Las órdenes del panel (prender, apagar, activar, horario y configuración) llegan por Cloudflare al instante, aunque ntfy esté lleno.",
+    "Aviso antes del apagado: a la 1:45 AM te llega “🌙 Tu bot se apaga a las 2 AM”.",
+    "El link de la extensión ya no cambia al reinstalar (ID fijo). Si reinstalas, el bot recupera solo su emparejamiento."
    ]
   }
  }
