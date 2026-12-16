@@ -3,24 +3,26 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.21",
+   "version": "10.1.22",
    "date": "2026-12-16",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Licencia por bot: cada bot necesita su licencia firmada por el servidor y atada a tu cuenta. Sin licencia no prende (muestra “Licencia no asignada a esta cuenta”).",
-    "El estado en vivo (subidas, descansos, avisos) ahora llega al panel por nuestro propio servidor de Cloudflare, sin ntfy.",
-    "Las órdenes del panel solo llegan por el servidor; el código y la conexión del bot ya no se cambian desde la PC."
+    "Macro protegida: la macro de subir ya no viene dentro del bot. El servidor la manda firmada antes de cada vuelta y el bot la comprueba.",
+    "Si alguien cambia la macro, el bot se bloquea solo (no abre nada ni toca Mega), la macro cambiada se reemplaza por la oficial y se avisa al administrador.",
+    "El bot manda una huella de sus archivos: si la extensión fue modificada, el servidor no la deja correr.",
+    "Las versiones anteriores siguen funcionando hasta la fecha de gracia; actualiza cuando puedas (Más → Actualizar bot)."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.17",
+   "version": "10.5.18",
    "date": "2026-12-16",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Licencia por bot: cada bot necesita su licencia firmada por el servidor y atada a tu cuenta. Sin licencia no prende (muestra “Licencia no asignada a esta cuenta”).",
-    "El estado en vivo (subidas, descansos, avisos) ahora llega al panel por nuestro propio servidor de Cloudflare, sin ntfy.",
-    "Las órdenes del panel solo llegan por el servidor; el código y la conexión del bot ya no se cambian desde la PC."
+    "Macro protegida: la macro de subir ya no viene dentro del bot. El servidor la manda firmada antes de cada vuelta y el bot la comprueba.",
+    "Si alguien cambia la macro, el bot se bloquea solo (no abre nada ni toca Mega), la macro cambiada se reemplaza por la oficial y se avisa al administrador.",
+    "El bot manda una huella de sus archivos: si la extensión fue modificada, el servidor no la deja correr.",
+    "Las versiones anteriores siguen funcionando hasta la fecha de gracia; actualiza cuando puedas (Más → Actualizar bot)."
    ]
   }
  }
