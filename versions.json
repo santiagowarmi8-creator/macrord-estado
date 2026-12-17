@@ -3,25 +3,29 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.23",
+   "version": "10.1.24",
    "date": "2026-12-16",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Nuevo: en el panel, cada bot muestra su anuncio tal como se publicó en Mega (📢 Anuncio publicado): foto, título, texto, teléfono, ciudad/estado, nombre, edad y la hora de la última publicación.",
-    "El bot lee el anuncio de la página donde ya está después de cada subida. No abre páginas extra ni hace clics de más.",
-    "El anuncio solo lo ve quien ve ese bot en el panel (admin, rentador dueño y su sub-cuenta o inquilino).",
+    "Nuevo: el panel guarda una captura de la página de tu anuncio (CURRENT POST) después de cada subida y la muestra arriba en la tarjeta 📢 Anuncio publicado.",
+    "La captura solo se toma si la pestaña del bot ya está visible; si no, se toma la próxima vez que cargue la lista. No mueve el mouse ni cambia de pestaña. La parte de tokens no sale en la captura.",
+    "La tarjeta del anuncio ahora se ve como CURRENT POST de Mega: título, teléfono, edad, ciudad, ubicación, texto completo con sus saltos de línea y emojis, fotos y la fecha de publicación.",
+    "Si después de subir sale la página de confirmación, el bot lee la lista real en segundo plano, sin cambiar la página.",
+    "Arreglo: a veces el primer Prender desde el panel no llegaba al bot. Ahora solo el motor del bot recibe las órdenes.",
     "Sigue todo lo de antes: macro protegida y firmada, huella de archivos, avisos y apagar desde el panel."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.19",
+   "version": "10.5.20",
    "date": "2026-12-16",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Nuevo: en el panel, cada bot muestra su anuncio tal como se publicó en Mega (📢 Anuncio publicado): foto, título, texto, teléfono, ciudad/estado, nombre, edad y la hora de la última publicación.",
-    "El bot lee el anuncio de la página donde ya está después de cada subida. No abre páginas extra ni hace clics de más.",
-    "El anuncio solo lo ve quien ve ese bot en el panel (admin, rentador dueño y su sub-cuenta o inquilino).",
+    "Nuevo: el panel guarda una captura de la página de tu anuncio (CURRENT POST) después de cada subida y la muestra arriba en la tarjeta 📢 Anuncio publicado.",
+    "La captura solo se toma si la pestaña del bot ya está visible; si no, se toma la próxima vez que cargue la lista. No mueve el mouse ni cambia de pestaña. La parte de tokens no sale en la captura.",
+    "La tarjeta del anuncio ahora se ve como CURRENT POST de Mega: título, teléfono, edad, ciudad, ubicación, texto completo con sus saltos de línea y emojis, fotos y la fecha de publicación.",
+    "Si después de subir sale la página de confirmación, el bot lee la lista real en segundo plano, sin cambiar la página.",
+    "Arreglo: a veces el primer Prender desde el panel no llegaba al bot. Ahora solo el motor del bot recibe las órdenes.",
     "Sigue todo lo de antes: macro protegida y firmada, huella de archivos, avisos y apagar desde el panel."
    ]
   }
