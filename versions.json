@@ -3,28 +3,24 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.26",
+   "version": "10.1.27",
    "date": "2026-12-17",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Arreglo: en la tarjeta 📢 Anuncio publicado salía un marco blanco vacío. El bot tomaba el píxel vacío, el ícono de cerrar y el divisor de Mega en vez de las fotos. Ahora solo toma las fotos reales del anuncio.",
-    "Si no hay fotos, la tarjeta muestra «📷 Fotos aparecen en la próxima subida» en vez de un marco vacío.",
-    "La tarjeta no muestra nada de la pantalla de confirmación de Mega («Your post has been published» / «VIEW POST»).",
-    "Las horas de la tarjeta (Post published, última y próxima subida) salen en la hora del lugar del anuncio, con su etiqueta (por ejemplo 10:40 AM ET).",
-    "Sigue todo lo de antes: teléfono completo, macro protegida y firmada, avisos y Prender/Detener desde el panel."
+    "Notificaciones push en iPhone mejoradas: ahora salen directo desde el servidor (APNs/FCM) con prioridad alta aunque la app esté completamente cerrada.",
+    "Sincronización automática bot ↔ panel: reconexión automática con heartbeat al despertar la PC o volver internet, sin quedarse pegado ni recargar.",
+    "Sigue todo lo de antes: hora en zona horaria del anuncio, teléfono completo, macro protegida y firmada, y Prender/Detener desde el panel."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.22",
+   "version": "10.5.23",
    "date": "2026-12-17",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Arreglo: en la tarjeta 📢 Anuncio publicado salía un marco blanco vacío. El bot tomaba el píxel vacío, el ícono de cerrar y el divisor de Mega en vez de las fotos. Ahora solo toma las fotos reales del anuncio.",
-    "Si no hay fotos, la tarjeta muestra «📷 Fotos aparecen en la próxima subida» en vez de un marco vacío.",
-    "La tarjeta no muestra nada de la pantalla de confirmación de Mega («Your post has been published» / «VIEW POST»).",
-    "Las horas de la tarjeta (Post published, última y próxima subida) salen en la hora del lugar del anuncio, con su etiqueta (por ejemplo 10:40 AM ET).",
-    "Sigue todo lo de antes: teléfono completo, macro protegida y firmada, avisos y Prender/Detener desde el panel."
+    "Notificaciones push en iPhone mejoradas: ahora salen directo desde el servidor (APNs/FCM) con prioridad alta aunque la app esté completamente cerrada.",
+    "Sincronización automática bot ↔ panel: reconexión automática con heartbeat al despertar la PC o volver internet, sin quedarse pegado ni recargar.",
+    "Sigue todo lo de antes: hora en zona horaria del anuncio, teléfono completo, macro protegida y firmada, y Prender/Detener desde el panel."
    ]
   }
  }
