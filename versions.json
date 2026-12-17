@@ -3,30 +3,28 @@
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.24",
+   "version": "10.1.25",
    "date": "2026-12-16",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Nuevo: el panel guarda una captura de la página de tu anuncio (CURRENT POST) después de cada subida y la muestra arriba en la tarjeta 📢 Anuncio publicado.",
-    "La captura solo se toma si la pestaña del bot ya está visible; si no, se toma la próxima vez que cargue la lista. No mueve el mouse ni cambia de pestaña. La parte de tokens no sale en la captura.",
-    "La tarjeta del anuncio ahora se ve como CURRENT POST de Mega: título, teléfono, edad, ciudad, ubicación, texto completo con sus saltos de línea y emojis, fotos y la fecha de publicación.",
-    "Si después de subir sale la página de confirmación, el bot lee la lista real en segundo plano, sin cambiar la página.",
-    "Arreglo: a veces el primer Prender desde el panel no llegaba al bot. Ahora solo el motor del bot recibe las órdenes.",
-    "Sigue todo lo de antes: macro protegida y firmada, huella de archivos, avisos y apagar desde el panel."
+    "Arreglo: las fotos del anuncio salían rotas en la tarjeta 📢 Anuncio publicado. Ahora el bot baja cada foto con tu sesión y el panel la muestra completa (hasta 3 fotos).",
+    "Si una foto no se puede mostrar, se oculta en vez de salir con el ícono roto.",
+    "Arreglo: el teléfono salía cortado (solo +1). Ahora sale completo.",
+    "La tarjeta ya no muestra la captura de la página: empieza directo en CURRENT POST.",
+    "Sigue todo lo de antes: lectura de CURRENT POST, macro protegida y firmada, avisos y Prender/Detener desde el panel."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.20",
+   "version": "10.5.21",
    "date": "2026-12-16",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Nuevo: el panel guarda una captura de la página de tu anuncio (CURRENT POST) después de cada subida y la muestra arriba en la tarjeta 📢 Anuncio publicado.",
-    "La captura solo se toma si la pestaña del bot ya está visible; si no, se toma la próxima vez que cargue la lista. No mueve el mouse ni cambia de pestaña. La parte de tokens no sale en la captura.",
-    "La tarjeta del anuncio ahora se ve como CURRENT POST de Mega: título, teléfono, edad, ciudad, ubicación, texto completo con sus saltos de línea y emojis, fotos y la fecha de publicación.",
-    "Si después de subir sale la página de confirmación, el bot lee la lista real en segundo plano, sin cambiar la página.",
-    "Arreglo: a veces el primer Prender desde el panel no llegaba al bot. Ahora solo el motor del bot recibe las órdenes.",
-    "Sigue todo lo de antes: macro protegida y firmada, huella de archivos, avisos y apagar desde el panel."
+    "Arreglo: las fotos del anuncio salían rotas en la tarjeta 📢 Anuncio publicado. Ahora el bot baja cada foto con tu sesión y el panel la muestra completa (hasta 3 fotos).",
+    "Si una foto no se puede mostrar, se oculta en vez de salir con el ícono roto.",
+    "Arreglo: el teléfono salía cortado (solo +1). Ahora sale completo.",
+    "La tarjeta ya no muestra la captura de la página: empieza directo en CURRENT POST.",
+    "Sigue todo lo de antes: lectura de CURRENT POST, macro protegida y firmada, avisos y Prender/Detener desde el panel."
    ]
   }
  }
