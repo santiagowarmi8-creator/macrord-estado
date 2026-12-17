@@ -1,30 +1,30 @@
 {
- "updated": "2026-12-16",
+ "updated": "2026-12-17",
  "bots": {
   "normal": {
    "name": "MacroRD",
-   "version": "10.1.25",
-   "date": "2026-12-16",
+   "version": "10.1.26",
+   "date": "2026-12-17",
    "zip": "descargas/MacroRD-v4-celular.zip",
    "notes": [
-    "Arreglo: las fotos del anuncio salían rotas en la tarjeta 📢 Anuncio publicado. Ahora el bot baja cada foto con tu sesión y el panel la muestra completa (hasta 3 fotos).",
-    "Si una foto no se puede mostrar, se oculta en vez de salir con el ícono roto.",
-    "Arreglo: el teléfono salía cortado (solo +1). Ahora sale completo.",
-    "La tarjeta ya no muestra la captura de la página: empieza directo en CURRENT POST.",
-    "Sigue todo lo de antes: lectura de CURRENT POST, macro protegida y firmada, avisos y Prender/Detener desde el panel."
+    "Arreglo: en la tarjeta 📢 Anuncio publicado salía un marco blanco vacío. El bot tomaba el píxel vacío, el ícono de cerrar y el divisor de Mega en vez de las fotos. Ahora solo toma las fotos reales del anuncio.",
+    "Si no hay fotos, la tarjeta muestra «📷 Fotos aparecen en la próxima subida» en vez de un marco vacío.",
+    "La tarjeta no muestra nada de la pantalla de confirmación de Mega («Your post has been published» / «VIEW POST»).",
+    "Las horas de la tarjeta (Post published, última y próxima subida) salen en la hora del lugar del anuncio, con su etiqueta (por ejemplo 10:40 AM ET).",
+    "Sigue todo lo de antes: teléfono completo, macro protegida y firmada, avisos y Prender/Detener desde el panel."
    ]
   },
   "horario": {
    "name": "MacroRD Horario",
-   "version": "10.5.21",
-   "date": "2026-12-16",
+   "version": "10.5.22",
+   "date": "2026-12-17",
    "zip": "descargas/MacroRD-Horario-v4-celular.zip",
    "notes": [
-    "Arreglo: las fotos del anuncio salían rotas en la tarjeta 📢 Anuncio publicado. Ahora el bot baja cada foto con tu sesión y el panel la muestra completa (hasta 3 fotos).",
-    "Si una foto no se puede mostrar, se oculta en vez de salir con el ícono roto.",
-    "Arreglo: el teléfono salía cortado (solo +1). Ahora sale completo.",
-    "La tarjeta ya no muestra la captura de la página: empieza directo en CURRENT POST.",
-    "Sigue todo lo de antes: lectura de CURRENT POST, macro protegida y firmada, avisos y Prender/Detener desde el panel."
+    "Arreglo: en la tarjeta 📢 Anuncio publicado salía un marco blanco vacío. El bot tomaba el píxel vacío, el ícono de cerrar y el divisor de Mega en vez de las fotos. Ahora solo toma las fotos reales del anuncio.",
+    "Si no hay fotos, la tarjeta muestra «📷 Fotos aparecen en la próxima subida» en vez de un marco vacío.",
+    "La tarjeta no muestra nada de la pantalla de confirmación de Mega («Your post has been published» / «VIEW POST»).",
+    "Las horas de la tarjeta (Post published, última y próxima subida) salen en la hora del lugar del anuncio, con su etiqueta (por ejemplo 10:40 AM ET).",
+    "Sigue todo lo de antes: teléfono completo, macro protegida y firmada, avisos y Prender/Detener desde el panel."
    ]
   }
  }
