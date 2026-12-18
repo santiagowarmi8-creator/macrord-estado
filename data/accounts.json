@@ -48,21 +48,9 @@
     "iv": "4soyyOHHGSwecsoG",
     "ct": "GFXwGnwgJoHlLYlbMJSK9t-T0g-e-H3gWhe8pF6hpwrg9FwJ3utbVFteWjB1a8IumrNfm7GLncV88mAsa7mtC5BVCh6g_gAxD2bGFH1QoimTHlKFZtCbSZpZUMstP0x-O5h2IzQ7HRMkPuRTlMz-LBK8d6omy3lHKgR0RxNdb9jHHqgJs5lAWzqfUhDPtmEfbQEtXQKh4zrAAhwC67ugcwZAOvwlqD1C_GcQNeNbOn7nVss"
    }
-  },
-  "1810538fb39e5636d0274d7a6edb5118": {
-   "rev": "DYhuTajz",
-   "data": {
-    "iv": "-hNLEeta6sgRkXbP",
-    "ct": "vFEyThV0JgoFWaM6_rlLCuNRgv9kH7zebFsF5My7bfHYhsw8DeBC6ZacNnOijkMHEdTDS-tdP_6SDiY3YnN1AMnwe8JU4iy15XoA22wcDnFt4n5yiaVcdzcVzHgyJAHGUlWGP3U0xd3AL2dZgL5RfA"
-   },
-   "wx": {
-    "v": 1,
-    "iv": "Y2us1SdxQysPNHzS",
-    "ct": "i5fASoAWAKf1OCp7kFeJgnCXsodHph8efUPt8ylEN6csu2k-P-9l8S-s7ucsqIpmomiEGYDsMBXSaVsF2xogsjzuA8lyHe_qitEkyrS7woecEqYqz87LKkAJ5ZO4YQUR4etIEZOpq0HeJbq6WGou5_ZHncTyyc3ianbJavKexeaKtPNxHjtgUKd7G-09fOqzxk151tQnHeok0lVbWRpRw8taqPQCHhQ3FoonxRwBsow5YPQ"
-   }
   }
  },
- "rev": 91,
+ "rev": 92,
  "mail": {
   "worker": "https://ghostrd-codigos.santiagowarmi8.workers.dev"
  }
