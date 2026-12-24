@@ -1,13 +1,14 @@
 {
   "ok": true,
-  "version": "2.6.3",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.6.3/MacroRD-Browser-Setup-2.6.3.exe",
-  "sha256": "fc7426078a55b603bea1affa4b9e37e6749760140eb0b96e803c02dbca8a6701",
-  "sizeBytes": 92241049,
+  "version": "2.6.4",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.6.4/MacroRD-Browser-Setup-2.6.4.exe",
+  "sha256": "f8506888072fe2bb2a721b9973643ddb6e16d6aed62838d085bd00598a64645f",
+  "sizeBytes": 92234810,
   "releaseDate": "2026-12-24",
   "notes": [
-    "Ventana automática de «Actualizar ahora / Más tarde» dentro de MacroRD Browser",
-    "Asignación automática de licencias de la cuenta al crear perfiles (y liberación al borrar)",
-    "Motor estable Chromium 148.0.7778.215 sin barra de advertencia y Google predeterminado"
+    "Corrección de sincronización de licencias y arranque de perfiles",
+    "Arreglado el error «auth.getSession is not a function» al sincronizar licencias",
+    "Arreglado el error «effectiveEngineVer is not defined» al pulsar Iniciar en un perfil",
+    "Mantiene la asignación automática de licencias por perfil y el motor estable Chromium 148.0.7778.215"
   ]
 }
