@@ -1,7 +1,7 @@
 {
   "ok": true,
   "version": "2.6.3",
-  "installerUrl": "https://ghostdr.app/browser-releases/MacroRD-Browser-Setup-2.6.3.exe",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.6.3/MacroRD-Browser-Setup-2.6.3.exe",
   "sha256": "fc7426078a55b603bea1affa4b9e37e6749760140eb0b96e803c02dbca8a6701",
   "sizeBytes": 92241049,
   "releaseDate": "2026-12-24",
