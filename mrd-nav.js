@@ -1223,7 +1223,9 @@
   function mrdEnsureTabbarButton() {
     const tb = document.getElementById('tabbar');
     if (!tb || tb.hidden) return;
-    const isAdminBar = mrdAdminVisible() && Boolean(tb.querySelector('button[data-tab="acc"]'));
+    const otherBtns = Array.from(tb.querySelectorAll('button:not([data-mrd-tab])'));
+    const hasAdminText = otherBtns.some((x) => /\b(cuentas|resumen|bots)\b/i.test(x.textContent || ''));
+    const isAdminBar = mrdAdminVisible() && (Boolean(tb.querySelector('button[data-tab="acc"]')) || hasAdminText || otherBtns.length >= 3);
     const existing = tb.querySelector('button[data-mrd-tab="nav"]');
     if (!isAdminBar) {
       if (existing) existing.remove();
@@ -1235,7 +1237,7 @@
       b.type = 'button';
       b.setAttribute('data-mrd-tab', 'nav');
       b.innerHTML = '<i>🌐</i><span>Navs</span>';
-      const mas = tb.querySelector('button[data-mas]');
+      const mas = tb.querySelector('button[data-mas]') || otherBtns.find((x) => /m[aá]s/i.test(x.textContent || ''));
       tb.insertBefore(b, mas || null);
     }
     tb.classList.toggle('mrd-tb5', tb.querySelectorAll('button').length >= 5);
