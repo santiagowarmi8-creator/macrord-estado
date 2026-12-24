@@ -364,13 +364,15 @@
 
     containerEl.querySelector('#mrd-refresh').addEventListener('click', reload);
 
-    containerEl.querySelector('#mrd-filter').addEventListener('input', (e) => {
+    containerEl.querySelector('#mrd-filter').addEventListener('input', mrdFilterHandler);
+    function mrdFilterHandler(e) {
       const val = e.target.value.trim().toLowerCase();
       containerEl.querySelectorAll('.mrd-row-card').forEach((card) => {
         const txt = card.textContent.toLowerCase();
         card.hidden = Boolean(val && !txt.includes(val));
       });
-    });
+    }
+    if (filterVal) mrdFilterHandler({ target: containerEl.querySelector("#mrd-filter") });
 
     containerEl.querySelector('#mrd-cfg-save').addEventListener('click', async () => {
       try {
@@ -487,6 +489,428 @@
     });
   }
 
+
+  // =====================================================================
+  // Panel: botón "🌐 Navs" en la barra inferior del admin, acceso rápido
+  // "🌐 Plan Navegador" en cada tarjeta de Cuentas, y vista de planes para
+  // clientes (?plan=basico|pro|premium + menú ☰). Aislado: no toca app.js,
+  // "Actualizar bot", versions.json ni descargas.
+  // =====================================================================
+  let mrdNavOpen = false;
+  let mrdPendingFocus = null;
+  let mrdSyncTimer = 0;
+
+  function mrdReadSession() {
+    try {
+      const raw = localStorage.getItem('mr-session');
+      const s = raw ? JSON.parse(raw) : null;
+      return s && typeof s === 'object' ? s : null;
+    } catch { return null; }
+  }
+
+  function mrdInjectExtraStyles() {
+    if (typeof document === 'undefined' || document.getElementById('mrd-extra-styles')) return;
+    const st = document.createElement('style');
+    st.id = 'mrd-extra-styles';
+    st.textContent = [
+      '#tabbar button[data-mrd-tab]{cursor:pointer;-webkit-tap-highlight-color:transparent}',
+      '#tabbar.mrd-tb5 button{padding:6px 1px;font-size:11px;min-width:0}',
+      '#tabbar.mrd-tb5 button i{font-size:19px}',
+      '#tabbar.mrd-tb5 button span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+      '.mrd-acc-nav-btn{border-color:#F7A440!important;color:#b5620c!important;font-weight:700!important}',
+      '#mrd-client-plan-modal{position:fixed;inset:0;z-index:3000;background:#3c1e2d73;display:flex;align-items:flex-end;justify-content:center;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}',
+      '#mrd-client-plan-modal .mrd-cp-card{background:#fff;border-radius:24px;padding:18px 16px;width:100%;max-width:520px;max-height:calc(100% - 8px);overflow-y:auto;box-shadow:0 18px 40px -10px #501e3259;color:var(--ink,#2b1c12);font-family:var(--fb,system-ui,sans-serif);box-sizing:border-box}',
+      '#mrd-client-plan-modal *{box-sizing:border-box}',
+      '.mrd-cp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 4px}',
+      '.mrd-cp-head h2{margin:0;font-size:20px}',
+      '.mrd-cp-x{border:0;background:#fff1e0;color:#b5620c;border-radius:999px;width:34px;height:34px;font-size:18px;font-weight:800;cursor:pointer;flex:none}',
+      '.mrd-cp-sub{margin:0 0 12px;font-size:13px;color:#7a6456}',
+      '.mrd-cp-status{border:1px solid var(--line,#f1dfd3);background:#fffaf6;border-radius:16px;padding:12px;margin:0 0 12px;font-size:14px}',
+      '.mrd-cp-status h3{margin:0 0 6px;font-size:15px}',
+      '.mrd-cp-status .mrd-cp-line{display:flex;justify-content:space-between;gap:8px;padding:3px 0}',
+      '.mrd-cp-status .mrd-cp-line span{color:#7a6456}',
+      '.mrd-cp-plans{display:grid;grid-template-columns:1fr;gap:10px;margin:0 0 12px}',
+      '@media (min-width:600px){#mrd-client-plan-modal{align-items:center}.mrd-cp-plans{grid-template-columns:repeat(3,1fr)}}',
+      '.mrd-cp-plan{position:relative;border:2px solid var(--line,#f1dfd3);border-radius:16px;padding:12px;background:#fff;cursor:pointer;text-align:left}',
+      '.mrd-cp-plan.sel{border-color:#F7A440;background:#fff6ec;box-shadow:0 6px 18px -10px #f08c2288}',
+      '.mrd-cp-plan h3{margin:0 0 4px;font-size:16px}',
+      '.mrd-cp-plan .mrd-cp-n{font-size:14px;color:#5b463a}',
+      '.mrd-cp-plan .mrd-cp-price{font-size:20px;font-weight:800;color:#d9770f;margin-top:4px}',
+      '.mrd-cp-plan .mrd-cp-price small{font-size:12px;font-weight:600;color:#7a6456}',
+      '.mrd-cp-badge{position:absolute;top:-10px;right:10px;background:linear-gradient(180deg,#FBB55E,#F08C22);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:3px 9px}',
+      '.mrd-cp-cta{display:block;width:100%;text-align:center;border:0;border-radius:14px;padding:13px;font:800 15px var(--fb,system-ui,sans-serif);color:#fff;background:linear-gradient(180deg,#FBB55E,#F08C22);cursor:pointer;text-decoration:none;margin:0 0 8px}',
+      '.mrd-cp-note{font-size:13px;color:#5b463a;background:#fff6ec;border-radius:12px;padding:10px 12px;margin:0 0 8px}',
+      '.mrd-cp-close{display:block;width:100%;border:1px solid var(--line,#f1dfd3);background:#fff;border-radius:14px;padding:12px;font:700 15px var(--fb,system-ui,sans-serif);color:var(--ink,#2b1c12);cursor:pointer}',
+      '.mrd-focus-hl{outline:3px solid #F7A440;outline-offset:2px;border-radius:10px}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+
+  function mrdAdminVisible() {
+    const v = document.getElementById('v-admin');
+    return Boolean(v && !v.hidden);
+  }
+
+  function mrdOpenNavTab(focus) {
+    const vAdmin = document.getElementById('v-admin');
+    const navPanel = document.getElementById('tab-nav');
+    const navRoot = document.getElementById('mrd-nav-root');
+    if (!vAdmin || !navPanel || !navRoot) return;
+    mrdNavOpen = true;
+    mrdPendingFocus = focus || null;
+    vAdmin.querySelectorAll(':scope > div[id^="tab-"]').forEach((d) => { d.hidden = d !== navPanel; });
+    const adminMas = document.getElementById('admin-mas');
+    if (adminMas) adminMas.hidden = true;
+    vAdmin.querySelectorAll('.tabs button[data-tab]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-tab') === 'nav'));
+    mrdSyncTabbarActive();
+    Promise.resolve(mountNavegadoresTab(navRoot, {})).then(() => mrdApplyPendingFocus()).catch(() => {});
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+
+  function mrdCloseNavTab() {
+    const wasOpen = mrdNavOpen;
+    mrdNavOpen = false;
+    mrdPendingFocus = null;
+    const navPanel = document.getElementById('tab-nav');
+    if (navPanel && (wasOpen || mrdAdminVisible())) navPanel.hidden = true;
+    const vAdmin = document.getElementById('v-admin');
+    if (vAdmin) {
+      const topNav = vAdmin.querySelector('.tabs button[data-tab="nav"]');
+      if (topNav) topNav.classList.remove('on');
+    }
+    const tb = document.querySelector('#tabbar button[data-mrd-tab="nav"]');
+    if (tb) tb.classList.remove('on');
+  }
+
+  function mrdApplyPendingFocus() {
+    const f = mrdPendingFocus;
+    if (!f || !f.username) return;
+    const root = document.getElementById('mrd-nav-root');
+    if (!root) return;
+    const uname = String(f.username).trim();
+    const filter = root.querySelector('#mrd-filter');
+    if (!filter) return;
+    mrdPendingFocus = null;
+    const cards = Array.from(root.querySelectorAll('.mrd-row-card'));
+    const found = cards.some((c) => c.textContent.toLowerCase().includes(uname.toLowerCase()));
+    if (found) {
+      filter.value = uname;
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+      const hit = cards.find((c) => !c.hidden);
+      if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      filter.value = '';
+      filter.dispatchEvent(new Event('input', { bubbles: true }));
+      const add = root.querySelector('#mrd-add-user');
+      if (add) {
+        add.value = uname;
+        if (add.scrollIntoView) add.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        add.classList.add('mrd-focus-hl');
+        setTimeout(() => add.classList.remove('mrd-focus-hl'), 3500);
+        try { add.focus({ preventScroll: true }); } catch (e) { try { add.focus(); } catch (e2) {} }
+      }
+    }
+  }
+
+  // ---------- 1. Botón "🌐 Navs" en #tabbar ----------
+  function mrdEnsureTabbarButton() {
+    const tb = document.getElementById('tabbar');
+    if (!tb) return;
+    const btns = Array.from(tb.querySelectorAll(':scope > button'));
+    const isAdminBar = mrdAdminVisible() && !tb.hidden
+      && btns.some((b) => b.getAttribute('data-tb') === 'over')
+      && btns.some((b) => b.getAttribute('data-tb') === 'mas');
+    const ours = tb.querySelector(':scope > button[data-mrd-tab="nav"]');
+    if (!isAdminBar) {
+      if (ours) ours.remove();
+      tb.classList.remove('mrd-tb5');
+      return;
+    }
+    if (!ours) {
+      const mas = btns.find((b) => b.getAttribute('data-tb') === 'mas');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('data-mrd-tab', 'nav');
+      b.innerHTML = '<i>🌐</i><span>Navs</span>';
+      tb.insertBefore(b, mas || null);
+    }
+    tb.classList.add('mrd-tb5');
+    mrdSyncTabbarActive();
+  }
+
+  function mrdSyncTabbarActive() {
+    const tb = document.getElementById('tabbar');
+    if (!tb) return;
+    const ours = tb.querySelector(':scope > button[data-mrd-tab="nav"]');
+    if (!ours) return;
+    if (mrdNavOpen && mrdAdminVisible()) {
+      tb.querySelectorAll(':scope > button').forEach((b) => b.classList.toggle('on', b === ours));
+      const p = document.getElementById('tab-nav');
+      if (p && p.hidden) p.hidden = false;
+    } else {
+      ours.classList.remove('on');
+    }
+  }
+
+  // ---------- 2. Botón "🌐 Plan Navegador" en tarjetas de Cuentas ----------
+  function mrdEnsureAccountButtons() {
+    const list = document.getElementById('acc-list');
+    if (!list) return;
+    list.querySelectorAll('.card.acc').forEach((card) => {
+      const acts = card.querySelector('.acts');
+      if (!acts || acts.querySelector('.mrd-acc-nav-btn')) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ghost sm mrd-acc-nav-btn';
+      b.textContent = '🌐 Plan Navegador';
+      acts.appendChild(b);
+    });
+  }
+
+  function mrdCardUsername(card) {
+    const du = card.getAttribute('data-u');
+    if (du) return du.trim();
+    const h = card.querySelector('.acc-h b');
+    return h ? h.textContent.replace(/^\s*👤\s*/, '').trim() : '';
+  }
+
+  // ---------- 3. Vista de planes para clientes ----------
+  let mrdClientSelectedPlan = '';
+
+  function mrdPlanFromUrl() {
+    try {
+      const p = String(new URLSearchParams(window.location.search).get('plan') || '').trim().toLowerCase();
+      return PLANS[p] ? p : '';
+    } catch { return ''; }
+  }
+
+  function mrdStripPlanParam() {
+    try {
+      const u = new URL(window.location.href);
+      if (!u.searchParams.has('plan')) return;
+      u.searchParams.delete('plan');
+      window.history.replaceState(window.history.state, '', u.pathname + (u.search || '') + (u.hash || ''));
+    } catch {}
+  }
+
+  function mrdGateCleared() {
+    const gate = document.getElementById('gate');
+    if (!gate) return true;
+    return gate.hidden || getComputedStyle(gate).display === 'none';
+  }
+
+  function mrdEnsureMenuEntry() {
+    const menu = document.getElementById('menu');
+    if (!menu || document.getElementById('mrd-menu-plan')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'mrd-menu-plan';
+    b.setAttribute('data-mrd-plan-open', '1');
+    b.textContent = '🌐 Plan de Navegador';
+    const anchor = menu.querySelector('[data-act="updbot"]');
+    menu.insertBefore(b, anchor || null);
+  }
+
+  function mrdIsExternalRenew(url) {
+    if (!url) return false;
+    try {
+      const u = new URL(url, window.location.href);
+      if (!/^https?:$/.test(u.protocol)) return false;
+      return !/(^|\.)ghostdr\.app$/i.test(u.hostname);
+    } catch { return false; }
+  }
+
+  async function mrdFetchClientStatus() {
+    const sess = mrdReadSession();
+    if (!sess || !sess.at) return { loggedIn: Boolean(sess), data: null };
+    try {
+      const res = await fetch(getWorkerBase() + '/mrd/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ at: sess.at }),
+      });
+      const data = await res.json().catch(() => null);
+      return { loggedIn: true, data: data && data.ok ? data : null };
+    } catch { return { loggedIn: true, data: null }; }
+  }
+
+  function mrdClientStatusHtml(st) {
+    if (!st.loggedIn) {
+      return '<div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Inicia sesión con tu cuenta de MacroRD para ver tu plan de navegador.</div></div>';
+    }
+    const d = st.data;
+    const isAdmin = Boolean(d && (d.role === 'admin' || d.plan === 'admin'));
+    if (!d || (!isAdmin && !d.subEnd)) {
+      return '<div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Aún no tienes un plan de navegador activo.</div></div>';
+    }
+    const now = Number(d.serverTime || Date.now());
+    const planName = isAdmin ? 'Administrador (ilimitado)' : ('Plan ' + ((PLANS[d.plan] && PLANS[d.plan].name) || d.plan || ''));
+    const stateTxt = (d.locked || d.blocked) ? 'Bloqueado' : (d.state === 'grace' ? 'En gracia (24h)' : 'Activo');
+    let venc = '—';
+    if (d.subEnd) {
+      const days = Math.ceil((Number(d.subEnd) - now) / 86400000);
+      venc = fmtDateShort(d.subEnd) + (days >= 0 ? (' · ' + days + ' día' + (days === 1 ? '' : 's')) : ' · vencido');
+    } else if (isAdmin) venc = 'Sin vencimiento';
+    const used = d.devicesCount != null ? d.devicesCount : (d.activeDevices || 0);
+    const pcs = used + ' / ' + (isAdmin ? '∞' : (d.maxDevices || 1)) + ' PCs';
+    return '<div class="mrd-cp-status"><h3>Tu suscripción</h3>'
+      + '<div class="mrd-cp-line"><span>Plan actual</span><b>' + esc(planName) + '</b></div>'
+      + '<div class="mrd-cp-line"><span>Estado</span><b>' + esc(stateTxt) + '</b></div>'
+      + '<div class="mrd-cp-line"><span>Vence</span><b>' + esc(venc) + '</b></div>'
+      + '<div class="mrd-cp-line"><span>PCs registradas</span><b>' + esc(pcs) + '</b></div>'
+      + '</div>';
+  }
+
+  function mrdRenderClientCta(modal, renewUrl) {
+    const box = modal.querySelector('.mrd-cp-cta-box');
+    if (!box) return;
+    const sel = PLANS[mrdClientSelectedPlan];
+    const label = sel ? ('Plan ' + sel.name) : 'un plan de MacroRD Browser';
+    if (mrdIsExternalRenew(renewUrl)) {
+      box.innerHTML = '<a class="mrd-cp-cta" href="' + esc(renewUrl) + '" target="_blank" rel="noopener noreferrer">💬 Contratar / Renovar' + esc(sel ? ' Plan ' + sel.name : '') + '</a>';
+    } else {
+      box.innerHTML = '<div class="mrd-cp-note">Para activar o renovar <b>' + esc(label) + '</b>, contacta a soporte / Warmi e indica el plan que quieres. Te lo activamos en tu cuenta al confirmar el pago.</div>';
+    }
+  }
+
+  function mrdRenderClientPlans(modal, selected) {
+    if (selected !== undefined) mrdClientSelectedPlan = PLANS[selected] ? selected : '';
+    const plansHtml = ['basico', 'pro', 'premium'].map((id) => {
+      const p = PLANS[id];
+      return '<div class="mrd-cp-plan' + (mrdClientSelectedPlan === id ? ' sel' : '') + '" data-mrd-plan="' + id + '" role="button" tabindex="0">'
+        + (id === 'pro' ? '<span class="mrd-cp-badge">Más popular</span>' : '')
+        + '<h3>Plan ' + esc(p.name) + '</h3>'
+        + '<div class="mrd-cp-n">' + p.max + ' navegadores</div>'
+        + '<div class="mrd-cp-price">$' + p.price + ' USD <small>/mes</small></div>'
+        + '</div>';
+    }).join('');
+    const body = modal.querySelector('.mrd-cp-plans');
+    if (body) body.innerHTML = plansHtml;
+    mrdRenderClientCta(modal, modal._mrdRenewUrl || '');
+  }
+
+  function mrdCloseClientPlanModal() {
+    const m = document.getElementById('mrd-client-plan-modal');
+    if (m) m.remove();
+  }
+
+  function mrdOpenClientPlanModal(selected) {
+    mrdInjectExtraStyles();
+    mrdCloseClientPlanModal();
+    mrdClientSelectedPlan = PLANS[selected] ? selected : '';
+    const modal = document.createElement('div');
+    modal.id = 'mrd-client-plan-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = '<div class="mrd-cp-card">'
+      + '<div class="mrd-cp-head"><h2>🌐 Planes MacroRD Browser</h2><button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button></div>'
+      + '<p class="mrd-cp-sub">Elige cuántos navegadores necesitas. Todos los planes incluyen el bot de MacroRD en cada perfil.</p>'
+      + '<div class="mrd-cp-status-box"><div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Cargando…</div></div></div>'
+      + '<div class="mrd-cp-plans"></div>'
+      + '<div class="mrd-cp-cta-box"></div>'
+      + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>'
+      + '</div>';
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal || (e.target.closest && e.target.closest('[data-mrd-cp-close]'))) { mrdCloseClientPlanModal(); return; }
+      const pc = e.target.closest && e.target.closest('[data-mrd-plan]');
+      if (pc) mrdRenderClientPlans(modal, pc.getAttribute('data-mrd-plan'));
+    });
+    document.body.appendChild(modal);
+    mrdRenderClientPlans(modal, mrdClientSelectedPlan);
+    mrdFetchClientStatus().then((st) => {
+      if (!modal.isConnected) return;
+      const sb = modal.querySelector('.mrd-cp-status-box');
+      if (sb) sb.innerHTML = mrdClientStatusHtml(st);
+      modal._mrdRenewUrl = (st.data && st.data.renewUrl) || '';
+      mrdRenderClientCta(modal, modal._mrdRenewUrl);
+    }).catch(() => {});
+  }
+
+  function mrdMaybeOpenPlanFromUrl(attempt) {
+    const p = mrdPlanFromUrl();
+    if (!p) return;
+    if (!mrdGateCleared() && (attempt || 0) < 600) {
+      setTimeout(() => mrdMaybeOpenPlanFromUrl((attempt || 0) + 1), 250);
+      return;
+    }
+    mrdStripPlanParam();
+    mrdOpenClientPlanModal(p);
+  }
+
+  function mrdSyncAll() {
+    try { mrdEnsureTabbarButton(); } catch (e) {}
+    try { mrdEnsureAccountButtons(); } catch (e) {}
+    try { mrdEnsureMenuEntry(); } catch (e) {}
+    if (mrdNavOpen && !mrdAdminVisible()) mrdCloseNavTab();
+  }
+
+  function mrdScheduleSync() {
+    if (mrdSyncTimer) return;
+    mrdSyncTimer = setTimeout(() => { mrdSyncTimer = 0; mrdSyncAll(); }, 30);
+  }
+
+  function mrdWireExtras() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (document.body._mrdExtrasWired) return;
+    document.body._mrdExtrasWired = true;
+    mrdInjectExtraStyles();
+    mrdSyncAll();
+    try {
+      new MutationObserver(mrdScheduleSync).observe(document.body, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'],
+      });
+    } catch (e) {}
+    setInterval(mrdSyncAll, 1500);
+
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+
+      if (t.closest('[data-mrd-plan-open]')) {
+        e.preventDefault();
+        const menu = document.getElementById('menu');
+        if (menu) menu.hidden = true;
+        mrdOpenClientPlanModal('');
+        return;
+      }
+
+      if (t.closest('#tabbar button[data-mrd-tab="nav"]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        mrdOpenNavTab(null);
+        return;
+      }
+
+      const topNav = t.closest('.tabs button[data-tab="nav"]');
+      if (topNav) { mrdNavOpen = true; setTimeout(mrdSyncAll, 60); return; }
+
+      const accBtn = t.closest('.mrd-acc-nav-btn');
+      if (accBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const card = accBtn.closest('.card.acc');
+        const uname = card ? mrdCardUsername(card) : '';
+        mrdOpenNavTab(uname ? { username: uname } : null);
+        return;
+      }
+
+      if (!mrdNavOpen) return;
+      const otherTb = t.closest('#tabbar button');
+      if (otherTb && !otherTb.hasAttribute('data-mrd-tab')) { mrdCloseNavTab(); setTimeout(mrdSyncAll, 60); return; }
+      if (t.closest('.tabs button[data-tab]:not([data-tab="nav"])')) { mrdCloseNavTab(); setTimeout(mrdSyncAll, 60); return; }
+      if (t.closest('[data-mas], #modal [data-tab], #modal [data-act2]')) { mrdCloseNavTab(); setTimeout(mrdSyncAll, 60); return; }
+      const menuAct = t.closest('#menu [data-act]');
+      if (menuAct && menuAct.getAttribute('data-act') !== 'admin') mrdCloseNavTab();
+    }, true);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('mrd-client-plan-modal')) mrdCloseClientPlanModal();
+    });
+
+    mrdMaybeOpenPlanFromUrl(0);
+  }
+
+
   function wireDomTab() {
     if (typeof document === 'undefined') return;
     const vAdmin = document.getElementById('v-admin');
@@ -512,8 +936,9 @@
   }
 
   if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wireDomTab);
-    else wireDomTab();
+    const boot = () => { wireDomTab(); mrdWireExtras(); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
   }
 
   const api = {
