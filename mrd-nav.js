@@ -382,8 +382,109 @@
     } catch { return []; }
   }
 
+  // Última versión de MacroRD Browser: Worker /mrd/browser/latest (GET) con fallback a ghostdr.app/browser-version.json
+  function mrdNormRelease(d, source) {
+    if (!d || typeof d !== 'object') return null;
+    const version = String(d.version || '').trim().replace(/^v/i, '');
+    const url = String(d.installerUrl || d.url || '').trim();
+    if (!version || !/^https:\/\//i.test(url)) return null;
+    let notes = [];
+    if (Array.isArray(d.notes)) notes = d.notes.map((n) => String(n || '').trim()).filter(Boolean);
+    else if (typeof d.notes === 'string' && d.notes.trim()) notes = d.notes.split(/\r?\n/).map((n) => n.trim()).filter(Boolean);
+    return {
+      version,
+      installerUrl: url,
+      sizeBytes: Number(d.sizeBytes) > 0 ? Number(d.sizeBytes) : 0,
+      releaseDate: String(d.releaseDate || '').trim(),
+      sha256: String(d.sha256 || '').trim(),
+      notes,
+      source,
+    };
+  }
+
+  async function fetchBrowserLatest() {
+    try {
+      const res = await fetch(getWorkerBase() + '/mrd/browser/latest', { method: 'GET', cache: 'no-store' });
+      const rel = mrdNormRelease(await res.json().catch(() => null), 'worker');
+      if (res.ok && rel) return rel;
+    } catch {}
+    try {
+      const res = await fetch('browser-version.json?t=' + Date.now(), { method: 'GET', cache: 'no-store' });
+      const rel = mrdNormRelease(await res.json().catch(() => null), 'fallback');
+      if (res.ok && rel) return rel;
+    } catch {}
+    return null;
+  }
+
+  function fmtMB(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function fmtReleaseDate(s) {
+    if (!s) return '—';
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
+    if (m) return fmtDateShort(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime());
+    return fmtDateShort(s);
+  }
+
+  function mrdReleaseNotesHtml(rel) {
+    if (!rel || !rel.notes || !rel.notes.length) return '';
+    return '<ul class="mrd-rel-notes">' + rel.notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>';
+  }
+
+  function mrdReleaseMetaHtml(rel) {
+    return '<div class="mrd-rel-meta">'
+      + '<span>Versión <b>v' + esc(rel.version) + '</b></span>'
+      + '<span>Tamaño <b>' + esc(fmtMB(rel.sizeBytes)) + '</b></span>'
+      + '<span>Fecha <b>' + esc(fmtReleaseDate(rel.releaseDate)) + '</b></span>'
+      + (rel.source === 'fallback' ? '<span class="mrd-b-amber">feed de respaldo</span>' : '')
+      + '</div>';
+  }
+
+  // Diálogo de confirmación propio (más claro que window.confirm en móvil)
+  function mrdConfirmDialog(opts) {
+    const o = opts || {};
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined') { resolve(false); return; }
+      const prev = document.getElementById('mrd-confirm-dlg');
+      if (prev) prev.remove();
+      const dlg = document.createElement('div');
+      dlg.id = 'mrd-confirm-dlg';
+      dlg.className = 'mrd-lightbox';
+      dlg.setAttribute('role', 'alertdialog');
+      dlg.setAttribute('aria-modal', 'true');
+      dlg.innerHTML = '<div class="mrd-lightbox-card mrd-confirm-card">'
+        + '<h3 style="margin:0 0 8px;font-size:17px">' + esc(o.title || '¿Confirmar?') + '</h3>'
+        + '<div class="mrd-confirm-text">' + (o.html || esc(o.text || '')) + '</div>'
+        + '<div class="mrd-confirm-actions">'
+        + '<button type="button" class="btn ghost sm" data-mrd-cf="0">Cancelar</button>'
+        + '<button type="button" class="btn ' + (o.danger ? 'danger' : 'main') + ' sm" data-mrd-cf="1">' + esc(o.okLabel || 'Confirmar') + '</button>'
+        + '</div></div>';
+      const done = (v) => { dlg.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+      const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+      dlg.addEventListener('click', (e) => {
+        if (e.target === dlg) { done(false); return; }
+        const b = e.target.closest && e.target.closest('[data-mrd-cf]');
+        if (b) done(b.getAttribute('data-mrd-cf') === '1');
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(dlg);
+      const ok = dlg.querySelector('[data-mrd-cf="1"]');
+      if (ok) try { ok.focus(); } catch {}
+    });
+  }
+
+  function mrdPayStatusPill(status) {
+    if (status === 'approved') return '<span class="mrd-b-green">✅ Aprobado</span>';
+    if (status === 'rejected') return '<span class="mrd-b-red">❌ Rechazado</span>';
+    return '<span class="mrd-b-amber">⏳ Pendiente</span>';
+  }
+
   function statusBadge(rec, nowMs) {
-    if (rec.disabled || rec.locked) return { label: 'Bloqueado', cls: 'mrd-b-red', state: 'locked' };
+    if (rec.disabled) return { label: 'Revocado', cls: 'mrd-b-red', state: 'locked' };
+    if (rec.locked) return { label: 'Bloqueado', cls: 'mrd-b-red', state: 'locked' };
     if (!rec.subEnd) return { label: 'Activo', cls: 'mrd-b-green', state: 'active' };
     if (nowMs <= rec.subEnd) {
       const days = Math.ceil((rec.subEnd - nowMs) / 86400000);
@@ -509,6 +610,19 @@
       .mrd-lightbox-card img{width:100%;height:auto;max-height:66vh;object-fit:contain;border-radius:12px;border:1px solid #eee;background:#f9f9f9}
       .mrd-nav-badge{position:absolute;top:2px;right:8px;min-width:17px;height:17px;padding:0 5px;border-radius:999px;background:#e11d48;color:#fff;font-size:10px;font-weight:800;font-style:normal;line-height:17px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}
       #tabbar button[data-mrd-tab="nav"],#v-admin .tabs button[data-tab="nav"]{position:relative}
+      .mrd-latest-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border:1px solid #f3cfa6;background:linear-gradient(135deg,#fff6ec,#fff);border-radius:16px;padding:12px 14px;margin:0 0 12px}
+      .mrd-latest-banner .mrd-lb-title{font-weight:800;font-size:15px;color:#2b1c12}
+      .mrd-rel-meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:#7a6456;margin-top:4px}
+      .mrd-rel-meta b{color:#2b1c12}
+      .mrd-rel-notes{margin:8px 0 0;padding-left:18px;font-size:12.5px;color:#5b463a}
+      .mrd-rel-notes li{margin:2px 0}
+      .mrd-dl-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border-radius:14px;padding:12px 16px;font-size:14px;font-weight:800;background:linear-gradient(135deg,#F7A440,#ea7c1e);color:#fff!important;box-shadow:0 8px 18px -8px #ea7c1e99;border:0;cursor:pointer}
+      .mrd-dl-btn.sm{padding:8px 12px;font-size:13px;border-radius:12px}
+      .mrd-confirm-card{max-width:420px}
+      .mrd-confirm-text{font-size:14px;color:#5b463a;line-height:1.45}
+      .mrd-confirm-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px}
+      .mrd-btn-revoke{border-color:#b42318!important;color:#b42318!important}
+      .mrd-row-controls .btn{white-space:nowrap}
     `;
     document.head.appendChild(style);
   }
@@ -696,6 +810,7 @@
 
       containerEl.innerHTML = `
         ${subtabsHtml}
+        <div id="mrd-latest-banner"></div>
         <div class="card form">
           <h3>⚙️ Configuración de pagos (BHD / Banreservas)</h3>
           <div class="mrd-grid-2">
@@ -740,6 +855,7 @@
         b.addEventListener('click', () => reload({ _payFilter: b.getAttribute('data-pf') }));
       });
       containerEl.querySelector('#mrd-pay-refresh').addEventListener('click', () => reload());
+      mrdFillLatestBanner(containerEl);
 
       containerEl.querySelector('#mrd-paycfg-save').addEventListener('click', async () => {
         const rate = Number(containerEl.querySelector('#mrd-paycfg-rate').value);
@@ -845,21 +961,26 @@
                 </div>
               </div>
               <div style="font-size:12px;color:#7a6456">Vence: <b>${esc(fmtDateShort(rec.subEnd))}</b></div>
+              <div style="font-size:12px;color:#7a6456">Plan: <b>${esc((PLANS[rec.plan] && PLANS[rec.plan].name) || rec.plan)}</b>${rec.disabled ? ' · <b style="color:#b42318">Acceso revocado</b>' : ''}</div>
               <div class="mrd-row-controls">
                 <select class="mrd-plan-sel" data-uid="${esc(rec.uid)}" aria-label="Plan">
                   <option value="basico" ${rec.plan === 'basico' ? 'selected' : ''}>Básico (10 · $25)</option>
                   <option value="pro" ${rec.plan === 'pro' ? 'selected' : ''}>Pro (20 · $50)</option>
                   <option value="premium" ${rec.plan === 'premium' ? 'selected' : ''}>Premium (40 · $100)</option>
                 </select>
+                <button type="button" class="btn main sm mrd-btn-apply-plan" data-uid="${esc(rec.uid)}">Activar / Cambiar plan</button>
+                <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="7">+7d</button>
+                <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="30">Renovar +30 días</button>
                 <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;margin:0">
                   PCs máx.
                   <input type="number" min="1" max="50" class="mrd-maxdev-inp" data-uid="${esc(rec.uid)}" value="${rec.maxDevices}">
                 </label>
-                <button type="button" class="btn ghost sm mrd-btn-maxdev" data-uid="${esc(rec.uid)}">Guardar PCs</button>
-                <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="7">+7d</button>
-                <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="30">+30d</button>
-                <button type="button" class="btn ghost sm mrd-btn-reset-devs" data-uid="${esc(rec.uid)}" title="Borrar todas las PCs registradas y cerrar sesiones remotas">Reset PCs</button>
+                <button type="button" class="btn ghost sm mrd-btn-maxdev" data-uid="${esc(rec.uid)}">Editar límite de PCs</button>
+                <button type="button" class="btn ghost sm mrd-btn-reset-devs" data-uid="${esc(rec.uid)}" title="Borrar todas las PCs registradas y cerrar sesiones remotas">Liberar PCs registrados</button>
                 <button type="button" class="btn ${rec.locked ? 'main' : 'danger'} sm mrd-btn-lock" data-uid="${esc(rec.uid)}" data-lock="${rec.locked ? '0' : '1'}">${rec.locked ? 'Desbloquear' : 'Bloquear'}</button>
+                ${rec.disabled
+                  ? '<button type="button" class="btn main sm mrd-btn-unrevoke" data-uid="' + esc(rec.uid) + '">Reactivar acceso</button>'
+                  : '<button type="button" class="btn ghost sm mrd-btn-revoke" data-uid="' + esc(rec.uid) + '">Revocar</button>'}
               </div>
               ${devsHtml}
             </div>`;
@@ -868,6 +989,7 @@
 
     containerEl.innerHTML = `
       ${subtabsHtml}
+      <div id="mrd-latest-banner"></div>
       <div class="mrd-kpis">
         <div class="mrd-kpi"><b>$${estRevenue}</b><span>Ingresos est./mes</span></div>
         <div class="mrd-kpi"><b>${cBasico} / ${cPro} / ${cPremium}</b><span>Básico · Pro · Premium</span></div>
@@ -993,10 +1115,28 @@
       }
     });
 
-    containerEl.querySelectorAll('.mrd-plan-sel').forEach((sel) => {
-      sel.addEventListener('change', async () => {
+    mrdFillLatestBanner(containerEl);
+
+    const nameOf = (uid) => ((users[uid] && users[uid].username) || (accountsMap[uid] && accountsMap[uid].u) || uid);
+
+    containerEl.querySelectorAll('.mrd-btn-apply-plan').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        const sel = containerEl.querySelector('.mrd-plan-sel[data-uid="' + CSS.escape(uid) + '"]');
+        const plan = sel && PLANS[sel.value] ? sel.value : 'basico';
+        const cur = users[uid] || {};
+        const ok = await mrdConfirmDialog({
+          title: 'Activar / cambiar plan',
+          html: 'Se asignará el plan <b>' + esc(PLANS[plan].name) + '</b> (' + PLANS[plan].max + ' navegadores) a <b>' + esc(nameOf(uid)) + '</b>.'
+            + (cur.disabled ? '<br>También se reactivará su acceso revocado.' : ''),
+          okLabel: 'Aplicar plan',
+        });
+        if (!ok) return;
         try {
-          await callMrdAdmin(authOpt, { op: 'update_account', uid: sel.dataset.uid, record: { plan: sel.value } });
+          setMsg('#mrd-list-msg', 'Aplicando plan...', true);
+          const record = { plan };
+          if (cur.disabled) record.disabled = false;
+          await callMrdAdmin(authOpt, { op: 'update_account', uid, record });
           reload();
         } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
       });
@@ -1006,8 +1146,9 @@
       btn.addEventListener('click', async () => {
         const uid = btn.dataset.uid;
         const inp = containerEl.querySelector('.mrd-maxdev-inp[data-uid="' + CSS.escape(uid) + '"]');
-        const maxDevices = Math.max(1, Number(inp && inp.value) || 1);
+        const maxDevices = Math.max(1, Math.min(50, Number(inp && inp.value) || 1));
         try {
+          setMsg('#mrd-list-msg', 'Guardando límite de PCs...', true);
           await callMrdAdmin(authOpt, { op: 'update_account', uid, record: { maxDevices } });
           reload();
         } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
@@ -1020,6 +1161,14 @@
         const days = Number(btn.dataset.days) || 30;
         const cur = users[uid] || {};
         const base = Math.max(nowMs, Number(cur.subEnd || 0));
+        if (days >= 30) {
+          const ok = await mrdConfirmDialog({
+            title: 'Renovar +' + days + ' días',
+            html: 'Se extenderá la suscripción de <b>' + esc(nameOf(uid)) + '</b> hasta el <b>' + esc(fmtDateShort(base + days * 86400000)) + '</b> y se quitará el bloqueo si lo tenía.',
+            okLabel: 'Renovar',
+          });
+          if (!ok) return;
+        }
         try {
           await callMrdAdmin(authOpt, {
             op: 'update_account',
@@ -1034,6 +1183,15 @@
     containerEl.querySelectorAll('.mrd-btn-lock').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const lock = btn.dataset.lock === '1';
+        const ok = await mrdConfirmDialog({
+          title: lock ? 'Bloquear cliente' : 'Desbloquear cliente',
+          html: lock
+            ? '<b>' + esc(nameOf(btn.dataset.uid)) + '</b> no podrá usar MacroRD Browser hasta que lo desbloquees. Su plan y fecha de vencimiento se conservan.'
+            : '<b>' + esc(nameOf(btn.dataset.uid)) + '</b> volverá a poder usar MacroRD Browser (si su suscripción está vigente).',
+          okLabel: lock ? 'Bloquear' : 'Desbloquear',
+          danger: lock,
+        });
+        if (!ok) return;
         try {
           await callMrdAdmin(authOpt, { op: 'update_account', uid: btn.dataset.uid, record: { locked: lock } });
           reload();
@@ -1056,6 +1214,13 @@
 
     containerEl.querySelectorAll('.mrd-btn-reset-devs').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        const ok = await mrdConfirmDialog({
+          title: 'Liberar PCs registrados',
+          html: 'Se borrarán <b>todas las PCs registradas</b> de <b>' + esc(nameOf(btn.dataset.uid)) + '</b> y se cerrarán sus sesiones abiertas en MacroRD Browser. Podrá volver a registrar PCs al iniciar sesión.',
+          okLabel: 'Liberar PCs',
+          danger: true,
+        });
+        if (!ok) return;
         try {
           await callMrdAdmin(authOpt, {
             op: 'update_account',
@@ -1066,6 +1231,63 @@
         } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
       });
     });
+
+    containerEl.querySelectorAll('.mrd-btn-revoke').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        const ok = await mrdConfirmDialog({
+          title: '⚠️ Revocar acceso',
+          html: 'Se <b>revocará el acceso</b> de <b>' + esc(nameOf(uid)) + '</b> a MacroRD Browser: quedará deshabilitado, se liberarán todas sus PCs registradas y se cerrarán sus sesiones. El plan y la fecha de vencimiento se conservan; puedes reactivarlo después con «Reactivar acceso».',
+          okLabel: 'Sí, revocar',
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          setMsg('#mrd-list-msg', 'Revocando acceso...', true);
+          await callMrdAdmin(authOpt, {
+            op: 'update_account',
+            uid,
+            record: { disabled: true, clearDevices: true, revokeSessions: true },
+          });
+          reload();
+        } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
+      });
+    });
+
+    containerEl.querySelectorAll('.mrd-btn-unrevoke').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        const ok = await mrdConfirmDialog({
+          title: 'Reactivar acceso',
+          html: 'Se reactivará el acceso de <b>' + esc(nameOf(uid)) + '</b> a MacroRD Browser.',
+          okLabel: 'Reactivar',
+        });
+        if (!ok) return;
+        try {
+          await callMrdAdmin(authOpt, { op: 'update_account', uid, record: { disabled: false } });
+          reload();
+        } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
+      });
+    });
+  }
+
+  // Banner superior Admin: versión online actual de MacroRD Browser
+  async function mrdFillLatestBanner(containerEl) {
+    const box = containerEl && containerEl.querySelector('#mrd-latest-banner');
+    if (!box) return;
+    box.innerHTML = '<div class="mrd-latest-banner"><div><div class="mrd-lb-title">🌐 MacroRD Browser</div><div class="mrd-rel-meta">Consultando versión online…</div></div></div>';
+    const rel = await fetchBrowserLatest();
+    if (!box.isConnected) return;
+    if (!rel) {
+      box.innerHTML = '<div class="mrd-latest-banner"><div><div class="mrd-lb-title">🌐 MacroRD Browser</div><div class="mrd-rel-meta">No se pudo leer la versión online ahora.</div></div><button type="button" class="btn ghost sm mrd-latest-retry">Reintentar</button></div>';
+    } else {
+      box.innerHTML = '<div class="mrd-latest-banner"><div style="flex:1;min-width:200px"><div class="mrd-lb-title">🌐 Versión online actual: MacroRD Browser v' + esc(rel.version) + '</div>'
+        + mrdReleaseMetaHtml(rel)
+        + (rel.notes.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12.5px;color:#b5620c;font-weight:700">Notas de la versión</summary>' + mrdReleaseNotesHtml(rel) + '</details>' : '')
+        + '</div><a class="mrd-dl-btn sm" href="' + esc(rel.installerUrl) + '" target="_blank" rel="noopener">⬇️ Descargar .exe</a></div>';
+    }
+    const retry = box.querySelector('.mrd-latest-retry');
+    if (retry) retry.addEventListener('click', () => mrdFillLatestBanner(containerEl));
   }
 
   // =====================================================================
@@ -1141,6 +1363,18 @@
       '.mrd-conf-field input{width:100%;padding:11px 12px;border-radius:12px;border:1.5px solid #e6cfc0;background:#f7f3ef;color:#2b1c12;font-size:15px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;cursor:not-allowed}',
       '.mrd-conf-hint{font-size:12px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
       '.mrd-my-pay-item{border:1px solid #f1dfd3;border-radius:12px;padding:9px 11px;margin-top:6px;background:#fff;font-size:13px}',
+      '.mrd-home-dl{border:1px solid #f3cfa6;background:linear-gradient(135deg,#fff6ec,#fff);border-radius:16px;padding:13px;margin:0 0 12px}',
+      '.mrd-home-dl h3,.mrd-home-plan h3{margin:0 0 4px;font-size:15px}',
+      '.mrd-home-dl .mrd-dl-btn{width:100%;margin-top:10px;box-sizing:border-box}',
+      '.mrd-home-plan{border:1px solid var(--line,#f1dfd3);background:#fffaf6;border-radius:16px;padding:12px;margin:0 0 12px;font-size:14px}',
+      '.mrd-home-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0 10px}',
+      '.mrd-home-stat{background:#fff;border:1px solid #f1dfd3;border-radius:12px;padding:9px 10px;text-align:center}',
+      '.mrd-home-stat b{display:block;font-size:17px;color:#2b1c12;line-height:1.2;word-break:break-word}',
+      '.mrd-home-stat span{font-size:11.5px;color:#7a6456}',
+      '.mrd-home-plan .mrd-cp-cta{margin:0}',
+      '.mrd-home-pays{border:1px solid var(--line,#f1dfd3);border-radius:16px;padding:12px;margin:0 0 12px;font-size:14px}',
+      '.mrd-home-pays h3{margin:0 0 4px;font-size:15px}',
+      '.mrd-bc-link{border:0;background:none;color:#b5620c;font-weight:800;font-size:13px;cursor:pointer;padding:0}',
     ].join('');
     document.head.appendChild(st);
   }
@@ -1301,7 +1535,7 @@
     b.type = 'button';
     b.id = 'mrd-menu-plan';
     b.setAttribute('data-mrd-plan-open', '1');
-    b.textContent = '🌐 Plan de Navegador';
+    b.textContent = '🌐 Navegadores';
     const anchor = menu.querySelector('[data-act="updbot"]');
     menu.insertBefore(b, anchor || null);
   }
@@ -1370,6 +1604,104 @@
     return subHtml;
   }
 
+  // Vista inicio del cliente/rentador: descarga, plan/PCs/licencias y pagos recientes
+  function mrdClientHomeHtml(state) {
+    const rel = state.browserRelease;
+    let dlHtml;
+    if (!state.browserReleaseLoaded) {
+      dlHtml = '<div class="mrd-home-dl"><h3>⬇️ MacroRD Browser</h3><div style="font-size:13px;color:#7a6456">Consultando la última versión…</div></div>';
+    } else if (!rel) {
+      dlHtml = '<div class="mrd-home-dl"><h3>⬇️ MacroRD Browser</h3><div style="font-size:13px;color:#7a6456">No se pudo consultar la última versión ahora.</div>'
+        + '<button type="button" class="btn ghost sm" id="mrd-home-dl-retry" style="margin-top:8px">Reintentar</button></div>';
+    } else {
+      dlHtml = '<div class="mrd-home-dl"><h3>⬇️ MacroRD Browser · última versión</h3>'
+        + mrdReleaseMetaHtml(rel)
+        + (rel.notes.length ? '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12.5px;color:#b5620c;font-weight:700">Notas de la versión</summary>' + mrdReleaseNotesHtml(rel) + '</details>' : '')
+        + '<a class="mrd-dl-btn" id="mrd-home-download" href="' + esc(rel.installerUrl) + '" target="_blank" rel="noopener">⬇️ Descargar MacroRD Browser (última versión)</a>'
+        + '<div style="font-size:11.5px;color:#7a6456;margin-top:6px;text-align:center">Instalador para Windows (.exe) v' + esc(rel.version) + ' · ' + esc(fmtMB(rel.sizeBytes)) + '</div>'
+        + '</div>';
+    }
+
+    const st = state.clientStatus || { loggedIn: false, at: '', data: null };
+    let planHtml;
+    if (!st.loggedIn) {
+      planHtml = '<div class="mrd-home-plan"><h3>📋 Mi plan</h3><div>Inicia sesión con tu cuenta de MacroRD para ver tu plan, tus PCs y tus licencias.</div></div>';
+    } else if (!st.at || !st.data) {
+      planHtml = '<div class="mrd-home-plan"><h3>📋 Mi plan</h3><div style="color:#7a6456">' + (st.at ? 'Cargando tu plan…' : 'Tu sesión no es válida. Vuelve a iniciar sesión para ver tu plan.') + '</div></div>';
+    } else {
+      const d = st.data;
+      const isAdmin = Boolean(d.role === 'admin' || d.plan === 'admin');
+      const now = Number(d.serverTime || Date.now());
+      const planName = isAdmin ? 'Administrador' : ('Plan ' + ((PLANS[d.plan] && PLANS[d.plan].name) || d.plan || '—'));
+      let daysTxt = '—';
+      let vencTxt = '';
+      if (isAdmin && !d.subEnd) {
+        daysTxt = '∞';
+        vencTxt = 'Sin vencimiento';
+      } else if (d.subEnd) {
+        const days = Math.ceil((Number(d.subEnd) - now) / 86400000);
+        daysTxt = days > 0 ? String(days) : '0';
+        vencTxt = (days > 0 ? 'Vence ' : 'Venció ') + fmtDateShort(d.subEnd);
+      } else {
+        daysTxt = 'Sin plan';
+      }
+      const stateTxt = d.disabled ? 'Revocado' : ((d.locked || d.blocked) ? (d.reason === 'device_limit' ? 'Límite de PCs' : 'Bloqueado') : (d.state === 'grace' ? 'En gracia (24h)' : (d.subEnd || isAdmin ? 'Activo' : 'Sin plan activo')));
+      const stateCls = (d.disabled || d.locked || d.blocked) ? 'mrd-b-red' : (d.state === 'grace' ? 'mrd-b-amber' : 'mrd-b-green');
+      const used = d.devicesCount != null ? d.devicesCount : (d.activeDevices || 0);
+      const pcs = used + ' / ' + (isAdmin ? '∞' : (d.maxDevices || 1));
+      const lic = d.accountLicenses || null;
+      let licTxt = '—';
+      if (lic) {
+        const total = Number(lic.total || 0);
+        const free = Number(lic.free || 0);
+        licTxt = free + ' / ' + total;
+      }
+      planHtml = '<div class="mrd-home-plan">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>📋 Mi plan de navegador</h3><span class="' + stateCls + '">' + esc(stateTxt) + '</span></div>'
+        + '<div class="mrd-home-grid">'
+        + '<div class="mrd-home-stat"><b>' + esc(planName) + '</b><span>Plan actual</span></div>'
+        + '<div class="mrd-home-stat"><b>' + esc(daysTxt) + '</b><span>Días restantes' + (vencTxt ? ' · ' + esc(vencTxt) : '') + '</span></div>'
+        + '<div class="mrd-home-stat"><b>💻 ' + esc(pcs) + '</b><span>PCs registrados (usados/máx)</span></div>'
+        + '<div class="mrd-home-stat"><b>🔑 ' + esc(licTxt) + '</b><span>Licencias de bot disponibles (libres/total)</span></div>'
+        + '</div>'
+        + (d.broadcast ? '<div style="font-size:12.5px;color:#a15c00;margin:0 0 8px">📢 ' + esc(d.broadcast) + '</div>' : '')
+        + '<button type="button" class="mrd-cp-cta" id="mrd-home-renew">🔄 Renovar / Cambiar plan</button>'
+        + '<div style="font-size:11.5px;color:#7a6456;margin-top:6px;text-align:center">Pago por transferencia: Banco BHD León o Banreservas</div>'
+        + '</div>';
+    }
+
+    let paysHtml = '<div class="mrd-home-pays"><h3>🧾 Mis pagos recientes</h3>';
+    const pays = Array.isArray(state.myPayments) ? state.myPayments : [];
+    if (!st.loggedIn || !st.at) {
+      paysHtml += '<div style="font-size:13px;color:#7a6456">Inicia sesión para ver tus pagos.</div>';
+    } else if (!pays.length) {
+      paysHtml += '<div style="font-size:13px;color:#7a6456">Todavía no has enviado pagos de planes de navegador.</div>';
+    } else {
+      paysHtml += pays.slice(0, 8).map((pm) => {
+        const dop = Number(pm.amountDop || 0);
+        const dopStr = dop > 0 ? dop.toLocaleString('es-DO') : '—';
+        return '<div class="mrd-my-pay-item">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">'
+          + '<b>' + esc(pm.planName || pm.plan || '') + ' · RD$ ' + esc(dopStr) + '</b>' + mrdPayStatusPill(pm.status)
+          + '</div>'
+          + '<div style="font-size:12px;color:#7a6456;margin-top:3px">🏦 ' + esc(pm.bankName || pm.bank || '—')
+          + (pm.amountUsd ? ' · $' + esc(pm.amountUsd) + ' USD' : '') + '</div>'
+          + '<div style="font-size:12px;color:#7a6456;margin-top:2px">Confirmación: <b>' + esc(pm.confirmationDisplay || pm.confirmationNumber || 'Revisión manual') + '</b> · ' + esc(fmtDrDateTime(pm.createdAt || pm.createdAtMs)) + '</div>'
+          + (pm.status === 'rejected' && pm.rejectReason ? '<div style="font-size:12px;color:#b42318;margin-top:2px">Motivo: ' + esc(pm.rejectReason) + '</div>' : '')
+          + '</div>';
+      }).join('');
+    }
+    paysHtml += '</div>';
+
+    return '<div class="mrd-cp-head">'
+      + '<h2>🌐 Navegadores</h2>'
+      + '<button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>'
+      + '</div>'
+      + '<p class="mrd-cp-sub">MacroRD Browser: descarga, tu plan y tus pagos en un solo lugar.</p>'
+      + dlHtml + planHtml + paysHtml
+      + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
+  }
+
   function mrdCloseClientPlanModal() {
     const m = document.getElementById('mrd-client-plan-modal');
     if (m) m.remove();
@@ -1382,7 +1714,9 @@
     mrdClientSelectedPlan = PLANS[selected] ? selected : '';
 
     const state = {
-      step: 'plans', // 'plans' | 'checkout' | 'submitted'
+      step: 'home', // 'home' | 'plans' | 'checkout' | 'submitted'
+      browserRelease: null,
+      browserReleaseLoaded: false,
       planId: mrdClientSelectedPlan,
       bankId: '',
       payCfg: { ...DEFAULT_PAY_CFG },
@@ -1618,6 +1952,30 @@
         return;
       }
 
+      // Step 0: Inicio «🌐 Navegadores» para clientes / rentadores
+      if (state.step === 'home') {
+        card.innerHTML = mrdClientHomeHtml(state);
+        const goPlans = card.querySelector('#mrd-home-renew');
+        if (goPlans) {
+          goPlans.addEventListener('click', () => {
+            state.step = 'plans';
+            state.errorMsg = '';
+            render();
+          });
+        }
+        const retryDl = card.querySelector('#mrd-home-dl-retry');
+        if (retryDl) {
+          retryDl.addEventListener('click', async () => {
+            state.browserReleaseLoaded = false;
+            render();
+            state.browserRelease = await fetchBrowserLatest();
+            state.browserReleaseLoaded = true;
+            render();
+          });
+        }
+        return;
+      }
+
       // Step 1: Plans selection
       const plansHtml = ['basico', 'pro', 'premium'].map((id) => {
         const p = PLANS[id];
@@ -1638,9 +1996,10 @@
 
       card.innerHTML = `
         <div class="mrd-cp-head">
-          <h2>🌐 Planes MacroRD Browser</h2>
+          <button type="button" class="mrd-cp-back" id="mrd-plans-back">← Navegadores</button>
           <button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>
         </div>
+        <h2 style="margin:6px 0 4px;font-size:19px">🌐 Planes MacroRD Browser</h2>
         <p class="mrd-cp-sub">Elige cuántos navegadores necesitas. Todos los planes incluyen el bot de MacroRD en cada perfil.</p>
         <div class="mrd-cp-status-box">${mrdClientStatusHtml(state.clientStatus, state.myPayments)}</div>
         <div class="mrd-cp-plans">${plansHtml}</div>
@@ -1648,6 +2007,8 @@
         <button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>
       `;
 
+      const plansBack = card.querySelector('#mrd-plans-back');
+      if (plansBack) plansBack.addEventListener('click', () => { state.step = 'home'; render(); });
       card.querySelectorAll('[data-mrd-plan]').forEach((pc) => {
         pc.addEventListener('click', () => {
           state.planId = pc.getAttribute('data-mrd-plan');
@@ -1678,7 +2039,10 @@
     Promise.all([
       fetchPaymentConfig(),
       mrdFetchClientStatus(),
-    ]).then(async ([payCfg, st]) => {
+      fetchBrowserLatest(),
+    ]).then(async ([payCfg, st, rel]) => {
+      state.browserRelease = rel;
+      state.browserReleaseLoaded = true;
       if (!modal.isConnected) return;
       state.payCfg = payCfg;
       state.clientStatus = st;
