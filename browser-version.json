@@ -1,14 +1,17 @@
 {
   "ok": true,
-  "version": "2.6.4",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.6.4/MacroRD-Browser-Setup-2.6.4.exe",
-  "sha256": "f8506888072fe2bb2a721b9973643ddb6e16d6aed62838d085bd00598a64645f",
-  "sizeBytes": 92234810,
+  "version": "2.6.5",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.6.5/MacroRD-Browser-Setup-2.6.5.exe",
+  "sha256": "c35ba7064b5f0e582f9773b9b101e84db8494d397294a91ed62eb48d09a3b043",
+  "sizeBytes": 92414258,
   "releaseDate": "2026-12-24",
   "notes": [
-    "Corrección de sincronización de licencias y arranque de perfiles",
-    "Arreglado el error «auth.getSession is not a function» al sincronizar licencias",
-    "Arreglado el error «effectiveEngineVer is not defined» al pulsar Iniciar en un perfil",
+    "Inyección de licencia del bot más fiable: solo se aplica a las extensiones MacroRD Normal y MacroRD Horario, espera a que cargue su panel y usa el ID real de la extensión (derivado de manifest.key)",
+    "El canal CDP queda siempre activo en el motor, así la licencia se inyecta al iniciar desde la interfaz o en inicio masivo, y funciona el Sincronizador",
+    "Al cerrar la ventana del navegador con la X, el perfil pasa de «Activo» a «Listo» al instante",
+    "El inicio masivo respeta el candado VIP de cada perfil y avisa cuáles no pudieron iniciar sin detener los demás",
+    "Seguridad: la API local de automatización exige siempre token (se genera uno automáticamente), solo acepta conexiones locales y se bloquean argumentos de Chromium peligrosos",
+    "Mejoras visuales en la tabla de perfiles, etiquetas de licencia, menú de fila y ventanas; la barra de perfiles cabe en 1280x800 sin desplazamiento horizontal",
     "Mantiene la asignación automática de licencias por perfil y el motor estable Chromium 148.0.7778.215"
   ]
 }
