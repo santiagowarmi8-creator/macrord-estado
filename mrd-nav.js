@@ -31,7 +31,16 @@
   const DEFAULT_PAY_CFG = {
     usdToDopRate: 60.50,
     confirmTimeText: '5 a 30 minutos',
+    supportUrl: 'https://wa.me/?text=Hola%2C%20necesito%20soporte%20con%20MacroRD%20Browser',
+    banks: PAYMENT_BANKS,
   };
+  function resolveLiveBanks(rawBanks) {
+    const src = rawBanks && typeof rawBanks === 'object' ? rawBanks : {};
+    return {
+      bhd: { ...PAYMENT_BANKS.bhd, ...(src.bhd && typeof src.bhd === 'object' ? src.bhd : {}), id: 'bhd' },
+      banreservas: { ...PAYMENT_BANKS.banreservas, ...(src.banreservas && typeof src.banreservas === 'object' ? src.banreservas : {}), id: 'banreservas' },
+    };
+  }
   const GRACE_MS = 24 * 60 * 60 * 1000;
   let mrdPendingPaymentsBadge = 0;
   let mrdLastBadgeFetch = 0;
@@ -363,10 +372,23 @@
         return {
           usdToDopRate: Number(data.usdToDopRate) > 0 ? Number(data.usdToDopRate) : DEFAULT_PAY_CFG.usdToDopRate,
           confirmTimeText: String(data.confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText),
+          supportUrl: String(data.supportUrl || DEFAULT_PAY_CFG.supportUrl),
+          banks: resolveLiveBanks(data.banks),
         };
       }
     } catch {}
-    return { ...DEFAULT_PAY_CFG };
+    return { ...DEFAULT_PAY_CFG, banks: resolveLiveBanks(PAYMENT_BANKS) };
+  }
+
+  async function requestClientDeviceRelease(at, reason) {
+    const res = await fetch(getWorkerBase() + '/mrd/devices/request-release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ at, reason: String(reason || '').trim().slice(0, 200) }),
+    });
+    const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
+    if (!res.ok || !data.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    return data;
   }
 
   async function fetchMyPayments(at) {
@@ -623,6 +645,28 @@
       .mrd-confirm-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px}
       .mrd-btn-revoke{border-color:#b42318!important;color:#b42318!important}
       .mrd-row-controls .btn{white-space:nowrap}
+      .mrd-alert-banner{border-radius:14px;padding:11px 13px;margin:0 0 12px;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+      .mrd-alert-banner.warn{background:#fff4db;border:1px solid #f5c36c;color:#8a4f00}
+      .mrd-alert-banner.danger{background:#fde8e8;border:1px solid #f4a7a7;color:#991b1b}
+      .mrd-alert-banner.pending{background:linear-gradient(135deg,#fff1f2,#fff7ed);border:2px solid #fb7185;color:#9f1239}
+      .mrd-wa-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;text-decoration:none;border-radius:14px;padding:11px 14px;font-size:14px;font-weight:800;background:#16a34a;color:#fff!important;box-shadow:0 6px 14px -8px #15803d;margin:10px 0 0;box-sizing:border-box}
+      .mrd-guide{border:1px solid var(--line,#f1dfd3);border-radius:14px;padding:10px 12px;margin:10px 0;background:#fffaf6}
+      .mrd-guide summary{cursor:pointer;font-weight:800;font-size:13.5px;color:#2b1c12}
+      .mrd-guide ol{margin:8px 0 0;padding-left:18px;font-size:12.5px;color:#5b463a;line-height:1.5}
+      .mrd-guide li{margin:4px 0}
+      .mrd-lic-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+      .mrd-lic-item{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 9px;border-radius:10px;border:1px solid var(--line,#efe0d6);background:#fff;font-size:12.5px}
+      .mrd-lic-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:800;color:#2b1c12}
+      .mrd-note-box{margin-top:6px;padding:6px 9px;border-radius:9px;background:#fffbeb;border:1px solid #fde68a;font-size:12px;color:#78350f}
+      .mrd-req-strip{margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff4db;border:1px solid #f5c36c;font-size:12.5px;color:#8a4f00;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+      .mrd-audit-item{border-bottom:1px solid #f3e4da;padding:8px 0;font-size:12.5px}
+      .mrd-audit-item:last-child{border-bottom:0}
+      .mrd-receipt-box{border:2px dashed #e6cfc0;border-radius:14px;padding:14px;background:#fffaf6;font-size:13px;color:#2b1c12}
+      .mrd-receipt-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #f2e4da}
+      .mrd-receipt-row:last-child{border-bottom:0}
+      .mrd-modal-ta{width:100%;min-height:84px;padding:9px 10px;border-radius:10px;border:1px solid var(--line,#e6cfc0);font-size:13px;font-family:inherit;box-sizing:border-box}
+      .mrd-bank-edit-card{border:1px solid var(--line,#f1dfd3);border-radius:12px;padding:10px 12px;background:#fffaf6;margin-top:10px}
+      .mrd-bank-edit-card h4{margin:0 0 8px;font-size:14px;color:#2b1c12}
     `;
     document.head.appendChild(style);
   }
@@ -669,12 +713,253 @@
     document.body.appendChild(lb);
   }
 
+  function openClientPaymentReceiptModal(pay, usernameFallback) {
+    if (typeof document === 'undefined' || !pay) return;
+    const old = document.getElementById('mrd-client-receipt-modal');
+    if (old) old.remove();
+    const dop = Number(pay.amountDop || 0);
+    const dopStr = dop > 0 ? ('RD$ ' + dop.toLocaleString('es-DO')) : '—';
+    const usdStr = pay.amountUsd ? ('$' + pay.amountUsd + ' USD') : '—';
+    const uname = pay.username || usernameFallback || pay.uid || 'Cliente';
+    const wrap = document.createElement('div');
+    wrap.id = 'mrd-client-receipt-modal';
+    wrap.className = 'mrd-lightbox';
+    wrap.innerHTML = `
+      <div class="mrd-lightbox-card" style="max-width:460px">
+        <div class="mrd-row-top">
+          <strong>🧾 Recibo de Pago · MacroRD Browser</strong>
+          <button type="button" class="btn ghost sm mrd-rcpt-close">Cerrar ✕</button>
+        </div>
+        <div class="mrd-receipt-box" id="mrd-printable-receipt">
+          <div style="text-align:center;margin-bottom:10px">
+            <div style="font-size:18px;font-weight:900;color:#2b1c12">MacroRD Browser</div>
+            <div style="font-size:12px;color:#7a6456">Comprobante de suscripción aprobada</div>
+          </div>
+          <div class="mrd-receipt-row"><span>Recibo Nº</span><b>${esc(pay.id || '—')}</b></div>
+          <div class="mrd-receipt-row"><span>Estado</span><b style="color:#147a3f">✅ Aprobado</b></div>
+          <div class="mrd-receipt-row"><span>Cliente</span><b>${esc(uname)}</b></div>
+          <div class="mrd-receipt-row"><span>Plan</span><b>${esc(pay.planName || pay.plan || '—')}</b></div>
+          <div class="mrd-receipt-row"><span>Monto USD</span><b>${esc(usdStr)}</b></div>
+          <div class="mrd-receipt-row"><span>Monto RD$</span><b>${esc(dopStr)}</b></div>
+          <div class="mrd-receipt-row"><span>Banco</span><b>${esc(pay.bankName || pay.bank || '—')}</b></div>
+          <div class="mrd-receipt-row"><span>Nº Confirmación</span><b>${esc(pay.confirmationDisplay || pay.confirmationNumber || 'Verificado')}</b></div>
+          <div class="mrd-receipt-row"><span>Fecha envío</span><b>${esc(fmtDrDateTime(pay.createdAt || pay.createdAtMs))}</b></div>
+          ${pay.reviewedAt ? '<div class="mrd-receipt-row"><span>Fecha aprobación</span><b>' + esc(fmtDrDateTime(pay.reviewedAt)) + '</b></div>' : ''}
+        </div>
+        <div class="mrd-confirm-actions">
+          <button type="button" class="btn main sm mrd-rcpt-print">🖨️ Imprimir / Guardar PDF</button>
+          <button type="button" class="btn ghost sm mrd-rcpt-close">Cerrar</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelectorAll('.mrd-rcpt-close').forEach((b) => b.addEventListener('click', close));
+    const pr = wrap.querySelector('.mrd-rcpt-print');
+    if (pr) {
+      pr.addEventListener('click', () => {
+        try {
+          const w = window.open('', '_blank', 'width=560,height=720');
+          if (w && w.document) {
+            const html = wrap.querySelector('#mrd-printable-receipt').innerHTML;
+            w.document.write('<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Recibo ' + esc(pay.id || '') + '</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#2b1c12}.mrd-receipt-row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #eee;font-size:14px}</style></head><body>' + html + '</body></html>');
+            w.document.close();
+            w.focus();
+            setTimeout(() => { try { w.print(); } catch {} }, 150);
+            return;
+          }
+        } catch {}
+        try { window.print(); } catch {}
+      });
+    }
+  }
+
+  function openAdminClientLicensesModal(authOpt, uid, username) {
+    if (typeof document === 'undefined') return;
+    const old = document.getElementById('mrd-admin-lic-modal');
+    if (old) old.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'mrd-admin-lic-modal';
+    wrap.className = 'mrd-lightbox';
+    wrap.innerHTML = `
+      <div class="mrd-lightbox-card">
+        <div class="mrd-row-top">
+          <strong>🔑 Licencias MRL de ${esc(username || uid)}</strong>
+          <button type="button" class="btn ghost sm mrd-alm-close">Cerrar ✕</button>
+        </div>
+        <p id="mrd-alm-msg" class="mrd-msg"></p>
+        <div id="mrd-alm-body"><p class="hint">Cargando licencias...</p></div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('.mrd-alm-close').addEventListener('click', close);
+
+    const load = async () => {
+      const bodyEl = wrap.querySelector('#mrd-alm-body');
+      const msgEl = wrap.querySelector('#mrd-alm-msg');
+      try {
+        const res = await callMrdAdmin(authOpt, { op: 'client_licenses', uid });
+        const al = res.accountLicenses || { list: [], total: 0, used: 0, free: 0 };
+        const list = Array.isArray(al.list) ? al.list : [];
+        if (!list.length) {
+          bodyEl.innerHTML = '<p class="hint">Este cliente no tiene licencias MRL registradas.</p>';
+          return;
+        }
+        bodyEl.innerHTML = `
+          <div style="font-size:13px;color:#5b463a;margin-bottom:8px">
+            Total activas: <b>${al.total || 0}</b> · En uso: <b>${al.used || 0}</b> · Libres: <b>${al.free || 0}</b>
+          </div>
+          <div class="mrd-lic-list">
+            ${list.map((lic) => {
+              const stPill = !lic.active
+                ? '<span class="mrd-b-red">Revocada</span>'
+                : lic.assigned
+                  ? '<span class="mrd-b-amber">En uso</span>'
+                  : '<span class="mrd-b-green">Libre</span>';
+              const targetTxt = lic.assigned ? ('Perfil / Bot: <b>' + esc(lic.profileName || lic.botCode || 'Asignada') + '</b>') : 'Disponible para asignar';
+              return `
+                <div class="mrd-lic-item">
+                  <div>
+                    <span class="mrd-lic-code">${esc(lic.code || lic.id)}</span>
+                    ${stPill}
+                    <div style="font-size:11.5px;color:#7a6456;margin-top:2px">${targetTxt}</div>
+                  </div>
+                  ${lic.assigned ? '<button type="button" class="btn danger sm mrd-alm-rel" data-lic-id="' + esc(lic.id) + '" data-bot-code="' + esc(lic.botCode || '') + '">🔓 Liberar</button>' : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+        bodyEl.querySelectorAll('.mrd-alm-rel').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const licId = btn.dataset.licId;
+            const botCode = btn.dataset.botCode;
+            const ok = await mrdConfirmDialog({
+              title: 'Liberar licencia MRL',
+              html: 'Se desvinculará la licencia <b>' + esc(licId) + '</b> del bot/perfil <b>' + esc(botCode || 'actual') + '</b> para que vuelva a quedar Libre.',
+              okLabel: 'Liberar licencia',
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              msgEl.textContent = 'Liberando licencia...';
+              msgEl.className = 'mrd-msg ok';
+              await callMrdAdmin(authOpt, { op: 'release_client_license', uid, licenseId: licId, botCode });
+              msgEl.textContent = 'Licencia ' + licId + ' liberada correctamente.';
+              await load();
+            } catch (err) {
+              msgEl.textContent = 'Error: ' + err.message;
+              msgEl.className = 'mrd-msg err';
+            }
+          });
+        });
+      } catch (err) {
+        bodyEl.innerHTML = '<p class="mrd-msg err">No se pudieron cargar las licencias: ' + esc(err.message) + '</p>';
+      }
+    };
+    load();
+  }
+
+  function openAdminClientDetailModal(authOpt, rec, clientPayments, onSaved) {
+    if (typeof document === 'undefined' || !rec) return;
+    const old = document.getElementById('mrd-admin-detail-modal');
+    if (old) old.remove();
+    const paysHtml = clientPayments.length
+      ? clientPayments.map((pm) => {
+          const dopStr = Number(pm.amountDop || 0).toLocaleString('es-DO');
+          return `
+            <div class="mrd-my-pay-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                <b>${esc(pm.planName || pm.plan)} · $${esc(pm.amountUsd || 0)} USD (RD$ ${esc(dopStr)})</b>
+                ${mrdPayStatusPill(pm.status)}
+              </div>
+              <div style="font-size:12px;color:#7a6456;margin-top:3px">🏦 ${esc(pm.bankName || pm.bank)} · Ref: <b>${esc(pm.confirmationDisplay || pm.confirmationNumber || 'Revisión manual')}</b></div>
+              <div style="font-size:11.5px;color:#7a6456;margin-top:2px">${esc(fmtDrDateTime(pm.createdAt || pm.createdAtMs))}</div>
+            </div>
+          `;
+        }).join('')
+      : '<p class="hint">Este cliente no tiene pagos registrados todavía.</p>';
+
+    const reqHtml = rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending'
+      ? `<div class="mrd-req-strip">
+           <div><b>🔓 Solicitud de liberación de PCs pendiente</b><div style="font-size:11.5px">Enviada: ${esc(fmtDrDateTime(rec.deviceResetRequest.requestedAt))}${rec.deviceResetRequest.reason ? ' · Motivo: ' + esc(rec.deviceResetRequest.reason) : ''}</div></div>
+         </div>`
+      : '';
+
+    const wrap = document.createElement('div');
+    wrap.id = 'mrd-admin-detail-modal';
+    wrap.className = 'mrd-lightbox';
+    wrap.innerHTML = `
+      <div class="mrd-lightbox-card">
+        <div class="mrd-row-top">
+          <strong>📝 Notas y pagos · ${esc(rec.username || rec.uid)}</strong>
+          <button type="button" class="btn ghost sm mrd-adm-close">Cerrar ✕</button>
+        </div>
+        ${reqHtml}
+        <div style="margin-top:8px">
+          <label style="display:block;font-size:13px;font-weight:800;margin-bottom:4px">Notas internas del administrador</label>
+          <textarea id="mrd-adm-notes-ta" class="mrd-modal-ta" maxlength="1000" placeholder="Escribe notas privadas sobre este cliente (acuerdos, soporte, historial)...">${esc(rec.notes || '')}</textarea>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="btn main sm" id="mrd-adm-notes-save">💾 Guardar nota</button>
+          </div>
+          <p id="mrd-adm-notes-msg" class="mrd-msg"></p>
+        </div>
+        <div style="margin-top:14px">
+          <h4 style="margin:0 0 8px;font-size:14px">🧾 Historial de pagos (${clientPayments.length})</h4>
+          ${paysHtml}
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+    const close = () => wrap.remove();
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
+    wrap.querySelector('.mrd-adm-close').addEventListener('click', close);
+    wrap.querySelector('#mrd-adm-notes-save').addEventListener('click', async () => {
+      const notes = wrap.querySelector('#mrd-adm-notes-ta').value.trim();
+      const msgEl = wrap.querySelector('#mrd-adm-notes-msg');
+      try {
+        msgEl.textContent = 'Guardando nota...';
+        msgEl.className = 'mrd-msg ok';
+        await callMrdAdmin(authOpt, { op: 'update_account', uid: rec.uid, record: { notes } });
+        msgEl.textContent = 'Nota guardada.';
+        if (onSaved) onSaved();
+      } catch (err) {
+        msgEl.textContent = 'Error: ' + err.message;
+        msgEl.className = 'mrd-msg err';
+      }
+    });
+  }
+
+  function computeMonthlyRealRevenue(payments, nowMs) {
+    const ref = new Date(nowMs || Date.now());
+    const y = ref.getFullYear();
+    const m = ref.getMonth();
+    let usd = 0;
+    let dop = 0;
+    let count = 0;
+    for (const p of (payments || [])) {
+      if (!p || p.status !== 'approved') continue;
+      const dt = new Date(p.reviewedAt || p.createdAt || p.createdAtMs || 0);
+      if (isNaN(dt.getTime())) continue;
+      if (dt.getFullYear() === y && dt.getMonth() === m) {
+        usd += Number(p.amountUsd || 0);
+        dop += Number(p.amountDop || 0);
+        count++;
+      }
+    }
+    return { usd: Math.round(usd * 100) / 100, dop: Math.round(dop), count };
+  }
+
   async function mountNavegadoresTab(containerEl, opts = {}) {
     if (!containerEl) return;
     injectStylesOnce();
     const authOpt = { adminToken: opts.adminToken || '', adminSecret: opts.adminSecret || '' };
     const accountsMap = opts.accountsMap || {};
     const filterVal = opts._filter || '';
+    const activeStatusFilter = opts._statusFilter || 'all';
     const activeSubtab = opts._subtab || 'clients';
     const activePayFilter = opts._payFilter || 'pending';
 
@@ -700,6 +985,7 @@
     const approvedPayments = payments.filter((p) => p && p.status === 'approved');
     const rejectedPayments = payments.filter((p) => p && p.status === 'rejected');
     const pendingCount = pendingPayments.length;
+    const realMonthRev = computeMonthlyRealRevenue(payments, nowMs);
     updatePendingBadgesDom(pendingCount);
 
     const uids = Array.from(new Set([...Object.keys(accountsMap), ...Object.keys(users)]));
@@ -717,6 +1003,8 @@
         subEnd: u.subEnd != null ? Number(u.subEnd) : null,
         locked: Boolean(u.locked),
         disabled: Boolean(u.disabled),
+        notes: String(u.notes || ''),
+        deviceResetRequest: u.deviceResetRequest || null,
         maxDevices: Math.max(1, Number(u.maxDevices || cfg.defaultMaxDevices || 1)),
         devices,
       };
@@ -735,26 +1023,209 @@
       return { rec, st };
     });
 
+    const pendingReqCount = records.filter(({ rec }) => rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending').length;
     const subtabsHtml = `
       <div class="mrd-subtabs">
-        <button type="button" class="mrd-subtab ${activeSubtab === 'clients' ? 'on' : ''}" data-mrd-subtab="clients">👥 Clientes (${records.length})</button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'clients' ? 'on' : ''}" data-mrd-subtab="clients">
+          👥 Clientes (${records.length}) ${pendingReqCount > 0 ? '<span class="mrd-pill-cnt" title="Solicitudes de liberación de PCs">' + pendingReqCount + '</span>' : ''}
+        </button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'payments' ? 'on' : ''}" data-mrd-subtab="payments">
           💳 Pagos ${pendingCount > 0 ? '<span class="mrd-pill-cnt">' + pendingCount + '</span>' : '(' + payments.length + ')'}
         </button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'releases' ? 'on' : ''}" data-mrd-subtab="releases">📦 Versiones</button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'audit' ? 'on' : ''}" data-mrd-subtab="audit">📋 Auditoría</button>
       </div>
     `;
+
+    const pendingBannerHtml = pendingCount > 0
+      ? `<div class="mrd-alert-banner pending">
+           <span>🔔 Tienes <b>${pendingCount} pago${pendingCount === 1 ? '' : 's'} pendiente${pendingCount === 1 ? '' : 's'}</b> por revisar y aprobar.</span>
+           ${activeSubtab !== 'payments' ? '<button type="button" class="btn main sm" id="mrd-jump-pending-pays">Revisar pagos →</button>' : ''}
+         </div>`
+      : '';
 
     const reload = (override = {}) => mountNavegadoresTab(containerEl, {
       ...opts,
       _filter: (containerEl.querySelector('#mrd-filter') || {}).value || filterVal,
+      _statusFilter: activeStatusFilter,
       _subtab: activeSubtab,
       _payFilter: activePayFilter,
       ...override,
     });
 
+    if (activeSubtab === 'releases') {
+      containerEl.innerHTML = `
+        ${subtabsHtml}
+        ${pendingBannerHtml}
+        <div id="mrd-latest-banner"></div>
+        <div class="card form">
+          <h3>📦 Publicar / actualizar versión de MacroRD Browser</h3>
+          <p class="hint" style="margin:0 0 10px">Actualiza la versión que se anuncia en <code>/mrd/browser/latest</code> (solo afecta MacroRD Browser, nunca el bot activo).</p>
+          <div class="mrd-grid-2">
+            <label>Versión (semver)
+              <input id="mrd-rel-version" type="text" placeholder="Ej: 2.6.6">
+            </label>
+            <label>Fecha de lanzamiento (YYYY-MM-DD)
+              <input id="mrd-rel-date" type="text" placeholder="2026-12-24">
+            </label>
+            <label style="grid-column:1/-1">URL del instalador (.exe HTTPS)
+              <input id="mrd-rel-url" type="url" placeholder="https://github.com/.../MacroRD-Browser-Setup-2.6.6.exe">
+            </label>
+            <label>Tamaño en bytes
+              <input id="mrd-rel-size" type="number" min="0" step="1" placeholder="92241049">
+            </label>
+            <label>SHA-256 (opcional, 64 hex)
+              <input id="mrd-rel-sha" type="text" maxlength="64" placeholder="hash sha256 en minúsculas">
+            </label>
+            <label style="grid-column:1/-1">Notas de la versión (una por línea)
+              <textarea id="mrd-rel-notes" class="mrd-modal-ta" placeholder="Mejora 1&#10;Corrección 2"></textarea>
+            </label>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button type="button" id="mrd-rel-save" class="btn main sm">📦 Publicar versión</button>
+            <button type="button" id="mrd-rel-refresh" class="btn ghost sm">Recargar actual</button>
+          </div>
+          <p id="mrd-rel-msg" class="mrd-msg"></p>
+        </div>
+      `;
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      const jumpBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+      if (jumpBtn) jumpBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+      mrdFillLatestBanner(containerEl);
+
+      const loadReleaseForm = async () => {
+        const rel = await fetchBrowserLatest();
+        if (!rel || !containerEl.isConnected) return;
+        const setVal = (sel, val) => { const el = containerEl.querySelector(sel); if (el) el.value = val; };
+        setVal('#mrd-rel-version', rel.version || '');
+        setVal('#mrd-rel-date', rel.releaseDate || '');
+        setVal('#mrd-rel-url', rel.installerUrl || '');
+        setVal('#mrd-rel-size', rel.sizeBytes ? String(rel.sizeBytes) : '');
+        setVal('#mrd-rel-sha', rel.sha256 || '');
+        setVal('#mrd-rel-notes', Array.isArray(rel.notes) ? rel.notes.join('\n') : '');
+      };
+      loadReleaseForm();
+
+      containerEl.querySelector('#mrd-rel-refresh').addEventListener('click', () => { mrdFillLatestBanner(containerEl); loadReleaseForm(); });
+      containerEl.querySelector('#mrd-rel-save').addEventListener('click', async () => {
+        const msgEl = containerEl.querySelector('#mrd-rel-msg');
+        const version = containerEl.querySelector('#mrd-rel-version').value.trim().replace(/^v/i, '');
+        const installerUrl = containerEl.querySelector('#mrd-rel-url').value.trim();
+        const sizeBytes = Number(containerEl.querySelector('#mrd-rel-size').value) || 0;
+        const sha256 = containerEl.querySelector('#mrd-rel-sha').value.trim().toLowerCase();
+        const releaseDate = containerEl.querySelector('#mrd-rel-date').value.trim() || new Date().toISOString().slice(0, 10);
+        const notes = containerEl.querySelector('#mrd-rel-notes').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
+          msgEl.textContent = 'Versión inválida. Usa formato semver, ej: 2.6.6';
+          msgEl.className = 'mrd-msg err';
+          return;
+        }
+        if (!/^https:\/\//i.test(installerUrl)) {
+          msgEl.textContent = 'La URL del instalador debe iniciar con https://';
+          msgEl.className = 'mrd-msg err';
+          return;
+        }
+        const ok = await mrdConfirmDialog({
+          title: 'Publicar versión v' + version,
+          html: 'Se actualizará la versión online de MacroRD Browser en <code>/mrd/browser/latest</code> a <b>v' + esc(version) + '</b>.',
+          okLabel: 'Publicar versión',
+        });
+        if (!ok) return;
+        try {
+          msgEl.textContent = 'Publicando versión...';
+          msgEl.className = 'mrd-msg ok';
+          await callMrdAdmin(authOpt, {
+            op: 'set_browser_release',
+            release: { version, installerUrl, sizeBytes, sha256, releaseDate, notes },
+          });
+          msgEl.textContent = 'Versión v' + version + ' publicada correctamente.';
+          mrdFillLatestBanner(containerEl);
+        } catch (err) {
+          msgEl.textContent = 'Error: ' + err.message;
+          msgEl.className = 'mrd-msg err';
+        }
+      });
+      return;
+    }
+
+    if (activeSubtab === 'audit') {
+      containerEl.innerHTML = `
+        ${subtabsHtml}
+        ${pendingBannerHtml}
+        <div class="card">
+          <div class="mrd-row-top">
+            <h3 style="margin:0">📋 Auditoría de MacroRD Browser</h3>
+            <button type="button" id="mrd-audit-refresh" class="btn ghost sm">Actualizar</button>
+          </div>
+          <input type="search" id="mrd-audit-filter" class="mrd-search" placeholder="Filtrar eventos por usuario, acción o confirmación...">
+          <p id="mrd-audit-msg" class="mrd-msg"></p>
+          <div id="mrd-audit-body"><p class="hint">Cargando historial de auditoría...</p></div>
+        </div>
+      `;
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      const jumpBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+      if (jumpBtn) jumpBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+
+      const renderAuditRows = (items) => {
+        const body = containerEl.querySelector('#mrd-audit-body');
+        if (!body) return;
+        const qAud = (containerEl.querySelector('#mrd-audit-filter') || {}).value || '';
+        const ql = qAud.trim().toLowerCase();
+        const shown = ql ? items.filter((ev) => JSON.stringify(ev || {}).toLowerCase().includes(ql)) : items;
+        if (!shown.length) {
+          body.innerHTML = '<p class="hint">No hay eventos de auditoría que coincidan.</p>';
+          return;
+        }
+        body.innerHTML = shown.map((ev) => {
+          const act = String(ev.action || 'evento');
+          const cls = /approve|release|set_browser/.test(act) ? 'mrd-b-green' : (/reject|revoke|delete/.test(act) ? 'mrd-b-red' : 'mrd-b-amber');
+          const details = [];
+          if (ev.targetUser || ev.targetUid) details.push('Cliente: <b>' + esc(ev.targetUser || ev.targetUid) + '</b>');
+          if (ev.plan) details.push('Plan: <b>' + esc(ev.plan) + '</b>');
+          if (ev.confirmationNumber) details.push('Ref: <b>' + esc(ev.confirmationNumber) + '</b>');
+          if (ev.version) details.push('Versión: <b>v' + esc(ev.version) + '</b>');
+          if (ev.licenseId) details.push('Licencia: <b>' + esc(ev.licenseId) + '</b>');
+          if (ev.rejectReason) details.push('Motivo: ' + esc(ev.rejectReason));
+          if (ev.reason) details.push('Motivo: ' + esc(ev.reason));
+          if (ev.usdToDopRate) details.push('Tasa: RD$ ' + esc(ev.usdToDopRate));
+          return `
+            <div class="mrd-audit-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <span class="${cls}">${esc(act)}</span>
+                <small style="color:#7a6456">${esc(fmtDrDateTime(ev.at))}</small>
+              </div>
+              ${details.length ? '<div style="margin-top:4px;color:#5b463a">' + details.join(' · ') + '</div>' : ''}
+            </div>
+          `;
+        }).join('');
+      };
+
+      let auditCache = [];
+      const loadAudit = async () => {
+        const msgEl = containerEl.querySelector('#mrd-audit-msg');
+        try {
+          const res = await callMrdAdmin(authOpt, { op: 'audit' });
+          auditCache = Array.isArray(res.audit) ? res.audit : [];
+          renderAuditRows(auditCache);
+        } catch (err) {
+          if (msgEl) { msgEl.textContent = 'Error cargando auditoría: ' + err.message; msgEl.className = 'mrd-msg err'; }
+        }
+      };
+      loadAudit();
+      containerEl.querySelector('#mrd-audit-refresh').addEventListener('click', loadAudit);
+      containerEl.querySelector('#mrd-audit-filter').addEventListener('input', () => renderAuditRows(auditCache));
+      return;
+    }
+
     if (activeSubtab === 'payments') {
       const rateVal = Number(cfg.usdToDopRate) > 0 ? Number(cfg.usdToDopRate) : DEFAULT_PAY_CFG.usdToDopRate;
       const timeVal = String(cfg.confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText);
+      const supportVal = String(cfg.supportUrl || DEFAULT_PAY_CFG.supportUrl);
+      const liveBanks = resolveLiveBanks(cfg.banks);
       const shownPayments = activePayFilter === 'pending'
         ? pendingPayments
         : activePayFilter === 'approved'
@@ -802,6 +1273,7 @@
                     <button type="button" class="btn main sm mrd-pay-approve" data-pay-id="${esc(pay.id)}">✅ Confirmar y activar plan</button>
                     <button type="button" class="btn danger sm mrd-pay-reject" data-pay-id="${esc(pay.id)}">❌ Rechazar</button>
                   ` : ''}
+                  <button type="button" class="btn ghost sm mrd-pay-delete" data-pay-id="${esc(pay.id)}" style="color:#b42318;border-color:#f4b4b4">🗑️ Eliminar</button>
                 </div>
               </div>
             `;
@@ -810,9 +1282,16 @@
 
       containerEl.innerHTML = `
         ${subtabsHtml}
+        ${pendingBannerHtml}
         <div id="mrd-latest-banner"></div>
+        <div class="mrd-kpis">
+          <div class="mrd-kpi"><b>$${realMonthRev.usd} USD</b><span>Cobrado este mes (RD$ ${realMonthRev.dop.toLocaleString('es-DO')})</span></div>
+          <div class="mrd-kpi"><b>$${estRevenue}</b><span>Ingresos est./mes</span></div>
+          <div class="mrd-kpi"><b>${pendingPayments.length}</b><span>Pagos pendientes</span></div>
+          <div class="mrd-kpi"><b>${approvedPayments.length}</b><span>Aprobados totales</span></div>
+        </div>
         <div class="card form">
-          <h3>⚙️ Configuración de pagos (BHD / Banreservas)</h3>
+          <h3>⚙️ Configuración de pagos, cuentas bancarias y soporte</h3>
           <div class="mrd-grid-2">
             <label>Tasa USD → RD$ (pesos por dólar)
               <input id="mrd-paycfg-rate" type="number" step="0.01" min="1" max="10000" value="${esc(fmtRate(rateVal))}">
@@ -820,9 +1299,32 @@
             <label>Tiempo estimado de confirmación
               <input id="mrd-paycfg-time" type="text" maxlength="120" placeholder="5 a 30 minutos" value="${esc(timeVal)}">
             </label>
+            <label style="grid-column:1/-1">Enlace Soporte / WhatsApp (botón clientes)
+              <input id="mrd-paycfg-support" type="url" maxlength="300" placeholder="https://wa.me/1809..." value="${esc(supportVal)}">
+            </label>
           </div>
-          <div class="row" style="margin-top:8px">
-            <button type="button" id="mrd-paycfg-save" class="btn main sm">Guardar configuración</button>
+          <div class="mrd-bank-edit-card">
+            <h4>🏦 Cuenta Banco BHD León</h4>
+            <div class="mrd-grid-2">
+              <label>Nombre banco<input id="mrd-bank-bhd-name" type="text" value="${esc(liveBanks.bhd.name)}"></label>
+              <label>Tipo de cuenta<input id="mrd-bank-bhd-type" type="text" value="${esc(liveBanks.bhd.accountType)}"></label>
+              <label>Titular<input id="mrd-bank-bhd-holder" type="text" value="${esc(liveBanks.bhd.holder)}"></label>
+              <label>Número de cuenta<input id="mrd-bank-bhd-num" type="text" value="${esc(liveBanks.bhd.accountNumber)}"></label>
+              <label>Cédula<input id="mrd-bank-bhd-ced" type="text" value="${esc(liveBanks.bhd.cedula || '')}"></label>
+            </div>
+          </div>
+          <div class="mrd-bank-edit-card">
+            <h4>🏦 Cuenta Banreservas</h4>
+            <div class="mrd-grid-2">
+              <label>Nombre banco<input id="mrd-bank-br-name" type="text" value="${esc(liveBanks.banreservas.name)}"></label>
+              <label>Tipo de cuenta<input id="mrd-bank-br-type" type="text" value="${esc(liveBanks.banreservas.accountType)}"></label>
+              <label>Titular<input id="mrd-bank-br-holder" type="text" value="${esc(liveBanks.banreservas.holder)}"></label>
+              <label>Número de cuenta<input id="mrd-bank-br-num" type="text" value="${esc(liveBanks.banreservas.accountNumber)}"></label>
+              <label>Cédula (opcional)<input id="mrd-bank-br-ced" type="text" value="${esc(liveBanks.banreservas.cedula || '')}"></label>
+            </div>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button type="button" id="mrd-paycfg-save" class="btn main sm">Guardar configuración y cuentas</button>
             <button type="button" id="mrd-pay-refresh" class="btn ghost sm">Actualizar</button>
           </div>
           <p id="mrd-paycfg-msg" class="mrd-msg"></p>
@@ -860,18 +1362,39 @@
       containerEl.querySelector('#mrd-paycfg-save').addEventListener('click', async () => {
         const rate = Number(containerEl.querySelector('#mrd-paycfg-rate').value);
         const confirmTimeText = containerEl.querySelector('#mrd-paycfg-time').value.trim();
+        const supportUrl = containerEl.querySelector('#mrd-paycfg-support').value.trim();
+        const banks = {
+          bhd: {
+            id: 'bhd',
+            name: containerEl.querySelector('#mrd-bank-bhd-name').value.trim() || PAYMENT_BANKS.bhd.name,
+            accountType: containerEl.querySelector('#mrd-bank-bhd-type').value.trim() || PAYMENT_BANKS.bhd.accountType,
+            holder: containerEl.querySelector('#mrd-bank-bhd-holder').value.trim() || PAYMENT_BANKS.bhd.holder,
+            accountNumber: containerEl.querySelector('#mrd-bank-bhd-num').value.trim() || PAYMENT_BANKS.bhd.accountNumber,
+            cedula: containerEl.querySelector('#mrd-bank-bhd-ced').value.trim(),
+          },
+          banreservas: {
+            id: 'banreservas',
+            name: containerEl.querySelector('#mrd-bank-br-name').value.trim() || PAYMENT_BANKS.banreservas.name,
+            accountType: containerEl.querySelector('#mrd-bank-br-type').value.trim() || PAYMENT_BANKS.banreservas.accountType,
+            holder: containerEl.querySelector('#mrd-bank-br-holder').value.trim() || PAYMENT_BANKS.banreservas.holder,
+            accountNumber: containerEl.querySelector('#mrd-bank-br-num').value.trim() || PAYMENT_BANKS.banreservas.accountNumber,
+            cedula: containerEl.querySelector('#mrd-bank-br-ced').value.trim(),
+          },
+        };
         if (!Number.isFinite(rate) || rate <= 0) {
           setMsg('#mrd-paycfg-msg', 'Ingresa una tasa USD → RD$ válida.', false);
           return;
         }
         try {
-          setMsg('#mrd-paycfg-msg', 'Guardando...', true);
+          setMsg('#mrd-paycfg-msg', 'Guardando configuración y cuentas...', true);
           await callMrdAdmin(authOpt, {
             op: 'update_payment_config',
             usdToDopRate: rate,
             confirmTimeText: confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText,
+            supportUrl: supportUrl || DEFAULT_PAY_CFG.supportUrl,
+            banks,
           });
-          setMsg('#mrd-paycfg-msg', 'Configuración de pagos guardada.', true);
+          setMsg('#mrd-paycfg-msg', 'Configuración, soporte y cuentas bancarias guardadas.', true);
         } catch (err) {
           setMsg('#mrd-paycfg-msg', 'Error: ' + err.message, false);
         }
@@ -905,6 +1428,26 @@
       containerEl.querySelectorAll('.mrd-pay-reject').forEach((btn) => {
         btn.addEventListener('click', () => doReject(btn.dataset.payId));
       });
+      containerEl.querySelectorAll('.mrd-pay-delete').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const payId = btn.dataset.payId;
+          const pay = payments.find((x) => x.id === payId);
+          const ok = await mrdConfirmDialog({
+            title: '🗑️ Eliminar registro de pago',
+            html: 'Se eliminará permanentemente este pago' + (pay ? (' de <b>' + esc(pay.username || pay.uid) + '</b> (RD$ ' + Number(pay.amountDop || 0).toLocaleString('es-DO') + ')') : '') + ' y su comprobante adjunto.',
+            okLabel: 'Sí, eliminar',
+            danger: true,
+          });
+          if (!ok) return;
+          try {
+            setMsg('#mrd-pay-list-msg', 'Eliminando pago...', true);
+            await callMrdAdmin(authOpt, { op: 'delete_payment', paymentId: payId });
+            reload();
+          } catch (err) {
+            setMsg('#mrd-pay-list-msg', 'Error al eliminar: ' + err.message, false);
+          }
+        });
+      });
       containerEl.querySelectorAll('.mrd-pay-view').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const payId = btn.dataset.payId;
@@ -928,10 +1471,33 @@
     }
 
     // ---------- Sub-tab: Clientes ----------
+    const matchStatusFilter = ({ rec, st }, f) => {
+      if (f === 'all') return true;
+      const isNoPlan = rec.role !== 'admin' && !rec.subEnd;
+      const isLocked = Boolean(rec.locked || rec.disabled);
+      const isExpired = Boolean(rec.subEnd && rec.subEnd < nowMs);
+      const isExpiring = st.state === 'expiring' || st.state === 'grace';
+      const isActive = !isLocked && !isNoPlan && !isExpired;
+      if (f === 'active') return isActive;
+      if (f === 'expiring') return isExpiring;
+      if (f === 'expired') return isExpired;
+      if (f === 'locked') return isLocked;
+      if (f === 'noplan') return isNoPlan;
+      if (f === 'requests') return Boolean(rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending');
+      return true;
+    };
+    const cntActive = records.filter((x) => matchStatusFilter(x, 'active')).length;
+    const cntExpiring = records.filter((x) => matchStatusFilter(x, 'expiring')).length;
+    const cntExpired = records.filter((x) => matchStatusFilter(x, 'expired')).length;
+    const cntLocked = records.filter((x) => matchStatusFilter(x, 'locked')).length;
+    const cntNoPlan = records.filter((x) => matchStatusFilter(x, 'noplan')).length;
+
     const q = filterVal.trim().toLowerCase();
-    const visible = q
-      ? records.filter(({ rec }) => rec.username.toLowerCase().includes(q) || rec.uid.toLowerCase().includes(q))
-      : records;
+    const visible = records.filter((item) => {
+      if (!matchStatusFilter(item, activeStatusFilter)) return false;
+      if (!q) return true;
+      return item.rec.username.toLowerCase().includes(q) || item.rec.uid.toLowerCase().includes(q) || (item.rec.notes || '').toLowerCase().includes(q);
+    });
 
     const listHtml = visible.length
       ? visible.map(({ rec, st }) => {
@@ -981,7 +1547,22 @@
                 ${rec.disabled
                   ? '<button type="button" class="btn main sm mrd-btn-unrevoke" data-uid="' + esc(rec.uid) + '">Reactivar acceso</button>'
                   : '<button type="button" class="btn ghost sm mrd-btn-revoke" data-uid="' + esc(rec.uid) + '">Revocar</button>'}
+                <button type="button" class="btn ghost sm mrd-btn-client-lics" data-uid="${esc(rec.uid)}">🔑 Licencias MRL</button>
+                <button type="button" class="btn ghost sm mrd-btn-client-detail" data-uid="${esc(rec.uid)}">📝 Notas y Pagos</button>
               </div>
+              ${rec.notes ? '<div class="mrd-note-box"><b>📝 Nota:</b> ' + esc(rec.notes) + '</div>' : ''}
+              ${rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending' ? `
+                <div class="mrd-req-strip">
+                  <div>
+                    <b>🔓 Solicitud de liberación de PCs</b>
+                    <div style="font-size:11.5px">${esc(fmtDrDateTime(rec.deviceResetRequest.requestedAt))}${rec.deviceResetRequest.reason ? ' · ' + esc(rec.deviceResetRequest.reason) : ''}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" class="btn main sm mrd-btn-req-approve" data-uid="${esc(rec.uid)}">✅ Aprobar y liberar</button>
+                    <button type="button" class="btn ghost sm mrd-btn-req-dismiss" data-uid="${esc(rec.uid)}">Descartar</button>
+                  </div>
+                </div>
+              ` : ''}
               ${devsHtml}
             </div>`;
         }).join('')
@@ -989,8 +1570,10 @@
 
     containerEl.innerHTML = `
       ${subtabsHtml}
+      ${pendingBannerHtml}
       <div id="mrd-latest-banner"></div>
       <div class="mrd-kpis">
+        <div class="mrd-kpi"><b>$${realMonthRev.usd} USD</b><span>Cobrado este mes (RD$ ${realMonthRev.dop.toLocaleString('es-DO')})</span></div>
         <div class="mrd-kpi"><b>$${estRevenue}</b><span>Ingresos est./mes</span></div>
         <div class="mrd-kpi"><b>${cBasico} / ${cPro} / ${cPremium}</b><span>Básico · Pro · Premium</span></div>
         <div class="mrd-kpi"><b>${pendingCount}</b><span>Pagos pendientes</span></div>
@@ -1048,8 +1631,17 @@
       </div>
 
       <div class="card">
-        <h3>💻 Clientes y control de PCs (${records.length})</h3>
-        <input type="search" id="mrd-filter" class="mrd-search" placeholder="Buscar cliente por nombre o UID..." value="${esc(filterVal)}">
+        <h3>💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
+        <div class="mrd-pay-filters" id="mrd-status-pills">
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'all' ? 'on' : ''}" data-sf="all">Todos (${records.length})</button>
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'active' ? 'on' : ''}" data-sf="active">Activos (${cntActive})</button>
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expiring' ? 'on' : ''}" data-sf="expiring">Por vencer ≤5d (${cntExpiring})</button>
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expired' ? 'on' : ''}" data-sf="expired">Vencidos (${cntExpired})</button>
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'locked' ? 'on' : ''}" data-sf="locked">Bloqueados (${cntLocked})</button>
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'noplan' ? 'on' : ''}" data-sf="noplan">Sin plan (${cntNoPlan})</button>
+          ${pendingReqCount > 0 ? '<button type="button" class="mrd-pf-btn ' + (activeStatusFilter === 'requests' ? 'on' : '') + '" data-sf="requests">🔓 Solicitudes PC (' + pendingReqCount + ')</button>' : ''}
+        </div>
+        <input type="search" id="mrd-filter" class="mrd-search" placeholder="Buscar cliente por nombre, UID o nota..." value="${esc(filterVal)}">
         <p id="mrd-list-msg" class="mrd-msg"></p>
         <div id="mrd-list-body">${listHtml}</div>
       </div>
@@ -1065,6 +1657,11 @@
     containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
       b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
     });
+    containerEl.querySelectorAll('#mrd-status-pills [data-sf]').forEach((b) => {
+      b.addEventListener('click', () => reload({ _statusFilter: b.getAttribute('data-sf') }));
+    });
+    const jumpPayBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+    if (jumpPayBtn) jumpPayBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
     containerEl.querySelector('#mrd-refresh').addEventListener('click', () => reload());
 
     containerEl.querySelector('#mrd-filter').addEventListener('input', mrdFilterHandler);
@@ -1269,6 +1866,49 @@
         } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
       });
     });
+
+    containerEl.querySelectorAll('.mrd-btn-client-lics').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.uid;
+        openAdminClientLicensesModal(authOpt, uid, nameOf(uid));
+      });
+    });
+
+    containerEl.querySelectorAll('.mrd-btn-client-detail').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.uid;
+        const found = records.find((x) => x.rec.uid === uid);
+        if (!found) return;
+        const clientPays = payments.filter((p) => p && p.uid === uid);
+        openAdminClientDetailModal(authOpt, found.rec, clientPays, () => reload());
+      });
+    });
+
+    containerEl.querySelectorAll('.mrd-btn-req-approve').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        const ok = await mrdConfirmDialog({
+          title: 'Aprobar solicitud y liberar PCs',
+          html: 'Se aprobará la solicitud de <b>' + esc(nameOf(uid)) + '</b>, borrando sus PCs registradas y cerrando sesiones abiertas.',
+          okLabel: 'Aprobar y liberar',
+        });
+        if (!ok) return;
+        try {
+          await callMrdAdmin(authOpt, { op: 'resolve_device_request', uid, action: 'approve' });
+          reload();
+        } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
+      });
+    });
+
+    containerEl.querySelectorAll('.mrd-btn-req-dismiss').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        try {
+          await callMrdAdmin(authOpt, { op: 'resolve_device_request', uid, action: 'dismiss' });
+          reload();
+        } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
+      });
+    });
   }
 
   // Banner superior Admin: versión online actual de MacroRD Browser
@@ -1460,12 +2100,7 @@
     const otherBtns = Array.from(tb.querySelectorAll('button:not([data-mrd-tab])'));
     const hasAdminText = otherBtns.some((x) => /\b(cuentas|resumen|bots)\b/i.test(x.textContent || ''));
     const isAdminBar = mrdAdminVisible() && (Boolean(tb.querySelector('button[data-tab="acc"]')) || hasAdminText || otherBtns.length >= 3);
-    const existing = tb.querySelector('button[data-mrd-tab="nav"]');
-    if (!isAdminBar) {
-      if (existing) existing.remove();
-      tb.classList.remove('mrd-tb5');
-      return;
-    }
+    let existing = tb.querySelector('button[data-mrd-tab="nav"]');
     if (!existing) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -1473,11 +2108,19 @@
       b.innerHTML = '<i>🌐</i><span>Navs</span>';
       const mas = tb.querySelector('button[data-mas]') || otherBtns.find((x) => /m[aá]s/i.test(x.textContent || ''));
       tb.insertBefore(b, mas || null);
+      existing = b;
     }
+    existing.setAttribute('data-mrd-mode', isAdminBar ? 'admin' : 'client');
     tb.classList.toggle('mrd-tb5', tb.querySelectorAll('button').length >= 5);
-    updatePendingBadgesDom(mrdPendingPaymentsBadge);
-    maybeRefreshAdminBadge();
-    if (mrdNavOpen) mrdSetNavHighlight(true);
+    if (isAdminBar) {
+      updatePendingBadgesDom(mrdPendingPaymentsBadge);
+      maybeRefreshAdminBadge();
+      if (mrdNavOpen) mrdSetNavHighlight(true);
+    } else {
+      const badge = existing.querySelector('.mrd-nav-badge');
+      if (badge) badge.remove();
+      existing.classList.remove('on');
+    }
   }
 
   function mrdCardUsername(card) {
@@ -1623,7 +2266,10 @@
     }
 
     const st = state.clientStatus || { loggedIn: false, at: '', data: null };
+    let expiryBannerHtml = '';
     let planHtml;
+    let devicesHtml = '';
+    let licensesHtml = '';
     if (!st.loggedIn) {
       planHtml = '<div class="mrd-home-plan"><h3>📋 Mi plan</h3><div>Inicia sesión con tu cuenta de MacroRD para ver tu plan, tus PCs y tus licencias.</div></div>';
     } else if (!st.at || !st.data) {
@@ -1635,19 +2281,28 @@
       const planName = isAdmin ? 'Administrador' : ('Plan ' + ((PLANS[d.plan] && PLANS[d.plan].name) || d.plan || '—'));
       let daysTxt = '—';
       let vencTxt = '';
+      let daysNum = null;
       if (isAdmin && !d.subEnd) {
         daysTxt = '∞';
         vencTxt = 'Sin vencimiento';
       } else if (d.subEnd) {
-        const days = Math.ceil((Number(d.subEnd) - now) / 86400000);
-        daysTxt = days > 0 ? String(days) : '0';
-        vencTxt = (days > 0 ? 'Vence ' : 'Venció ') + fmtDateShort(d.subEnd);
+        daysNum = Math.ceil((Number(d.subEnd) - now) / 86400000);
+        daysTxt = daysNum > 0 ? String(daysNum) : '0';
+        vencTxt = (daysNum > 0 ? 'Vence ' : 'Venció ') + fmtDateShort(d.subEnd);
+        if (!isAdmin) {
+          if (daysNum <= 0 || d.state === 'grace' || d.locked) {
+            expiryBannerHtml = '<div class="mrd-alert-banner danger"><span>⚠️ Tu plan de MacroRD Browser está <b>vencido</b>' + (d.state === 'grace' ? ' (período de gracia 24h)' : '') + '. Renueva ahora para continuar sin cortes.</span></div>';
+          } else if (daysNum <= 5) {
+            expiryBannerHtml = '<div class="mrd-alert-banner warn"><span>⏳ Tu plan vence en <b>' + daysNum + ' día' + (daysNum === 1 ? '' : 's') + '</b> (' + esc(fmtDateShort(d.subEnd)) + '). Renueva a tiempo para no perder acceso.</span></div>';
+          }
+        }
       } else {
         daysTxt = 'Sin plan';
       }
       const stateTxt = d.disabled ? 'Revocado' : ((d.locked || d.blocked) ? (d.reason === 'device_limit' ? 'Límite de PCs' : 'Bloqueado') : (d.state === 'grace' ? 'En gracia (24h)' : (d.subEnd || isAdmin ? 'Activo' : 'Sin plan activo')));
       const stateCls = (d.disabled || d.locked || d.blocked) ? 'mrd-b-red' : (d.state === 'grace' ? 'mrd-b-amber' : 'mrd-b-green');
-      const used = d.devicesCount != null ? d.devicesCount : (d.activeDevices || 0);
+      const devs = Array.isArray(d.devices) ? d.devices : [];
+      const used = d.devicesCount != null ? d.devicesCount : (devs.length || d.activeDevices || 0);
       const pcs = used + ' / ' + (isAdmin ? '∞' : (d.maxDevices || 1));
       const lic = d.accountLicenses || null;
       let licTxt = '—';
@@ -1668,16 +2323,64 @@
         + '<button type="button" class="mrd-cp-cta" id="mrd-home-renew">🔄 Renovar / Cambiar plan</button>'
         + '<div style="font-size:11.5px;color:#7a6456;margin-top:6px;text-align:center">Pago por transferencia: Banco BHD León o Banreservas</div>'
         + '</div>';
+
+      // Lista real de PCs registradas + solicitud de liberación
+      const reqPend = d.deviceResetRequest && d.deviceResetRequest.status === 'pending';
+      devicesHtml = '<div class="mrd-home-pays"><h3>💻 Mis PCs registradas (' + devs.length + ')</h3>'
+        + (devs.length
+          ? '<div class="mrd-dev-list" style="margin-top:0">' + devs.map((dev) =>
+              '<div class="mrd-dev-item"><div><b>' + esc(dev.name || dev.id) + '</b><div style="font-size:11px;color:#7a6456">ID: ' + esc(String(dev.id || '').slice(0, 18)) + ' · Último uso: ' + esc(fmtRelTime(dev.lastSeen)) + ' (' + esc(fmtDrDateTime(dev.lastSeen)) + ')</div></div></div>'
+            ).join('') + '</div>'
+          : '<div style="font-size:13px;color:#7a6456">Aún no tienes PCs registradas. Se registran automáticamente al abrir MacroRD Browser.</div>')
+        + (reqPend
+          ? '<div class="mrd-req-strip" style="margin-top:8px"><span>⏳ <b>Solicitud de liberación enviada</b> (' + esc(fmtDrDateTime(d.deviceResetRequest.requestedAt)) + '). El administrador la revisará pronto.</span></div>'
+          : (devs.length > 0 || d.deviceLimitExceeded
+            ? '<button type="button" class="btn ghost sm" id="mrd-client-req-dev-release" style="margin-top:8px;width:100%">🔓 Solicitar liberación de PCs</button>'
+            : ''))
+        + (state.devReqMsg ? '<div class="mrd-msg ' + (state.devReqOk ? 'ok' : 'err') + '">' + esc(state.devReqMsg) + '</div>' : '')
+        + '</div>';
+
+      // Lista de licencias MRL una por una
+      const licList = lic && Array.isArray(lic.list) ? lic.list : [];
+      licensesHtml = '<div class="mrd-home-pays"><h3>🔑 Mis licencias MRL (' + licList.length + ')</h3>'
+        + (licList.length
+          ? '<div class="mrd-lic-list">' + licList.map((item) => {
+              const pill = !item.active
+                ? '<span class="mrd-b-red">Revocada</span>'
+                : item.assigned
+                  ? '<span class="mrd-b-amber">En uso</span>'
+                  : '<span class="mrd-b-green">Libre</span>';
+              const sub = item.assigned
+                ? ('En uso en: <b>' + esc(item.profileName || item.botCode || 'Perfil asignado') + '</b>')
+                : (item.active ? 'Disponible para un nuevo perfil' : 'Licencia inactiva');
+              return '<div class="mrd-lic-item"><div><span class="mrd-lic-code">' + esc(item.code || item.id) + '</span><div style="font-size:11.5px;color:#7a6456;margin-top:2px">' + sub + '</div></div>' + pill + '</div>';
+            }).join('') + '</div>'
+          : '<div style="font-size:13px;color:#7a6456">No tienes licencias MRL registradas todavía.</div>')
+        + '</div>';
     }
 
-    let paysHtml = '<div class="mrd-home-pays"><h3>🧾 Mis pagos recientes</h3>';
+    const supportUrl = String((state.payCfg && state.payCfg.supportUrl) || (st.data && st.data.supportUrl) || DEFAULT_PAY_CFG.supportUrl);
+    const supportHtml = '<a class="mrd-wa-btn" id="mrd-client-support-wa" href="' + esc(supportUrl) + '" target="_blank" rel="noopener">💬 Soporte / WhatsApp</a>';
+
+    const guideHtml = '<details class="mrd-guide">'
+      + '<summary>📘 Guía rápida de instalación y actualización</summary>'
+      + '<ol>'
+      + '<li><b>Descarga:</b> Haz clic en «Descargar MacroRD Browser» arriba para bajar el instalador para Windows (<code>.exe</code>).</li>'
+      + '<li><b>Instala e inicia sesión:</b> Ejecuta el instalador y entra con tu mismo usuario y contraseña de <b>ghostdr.app</b>.</li>'
+      + '<li><b>PCs y licencias:</b> Tu PC se registra sola y cada perfil asigna automáticamente una licencia MRL libre de tu cuenta.</li>'
+      + '<li><b>Actualizaciones:</b> Cuando haya versión nueva, el navegador te avisará automáticamente para actualizar en un clic (o descárgala aquí).</li>'
+      + '<li><b>Renovar:</b> Usa «Renovar / Cambiar plan», transfiere por BHD León o Banreservas y sube tu comprobante.</li>'
+      + '</ol>'
+      + '</details>';
+
+    let paysHtml = '<div class="mrd-home-pays"><h3>🧾 Historial completo de pagos' + (Array.isArray(state.myPayments) && state.myPayments.length ? ' (' + state.myPayments.length + ')' : '') + '</h3>';
     const pays = Array.isArray(state.myPayments) ? state.myPayments : [];
     if (!st.loggedIn || !st.at) {
       paysHtml += '<div style="font-size:13px;color:#7a6456">Inicia sesión para ver tus pagos.</div>';
     } else if (!pays.length) {
       paysHtml += '<div style="font-size:13px;color:#7a6456">Todavía no has enviado pagos de planes de navegador.</div>';
     } else {
-      paysHtml += pays.slice(0, 8).map((pm) => {
+      paysHtml += pays.map((pm) => {
         const dop = Number(pm.amountDop || 0);
         const dopStr = dop > 0 ? dop.toLocaleString('es-DO') : '—';
         return '<div class="mrd-my-pay-item">'
@@ -1688,6 +2391,7 @@
           + (pm.amountUsd ? ' · $' + esc(pm.amountUsd) + ' USD' : '') + '</div>'
           + '<div style="font-size:12px;color:#7a6456;margin-top:2px">Confirmación: <b>' + esc(pm.confirmationDisplay || pm.confirmationNumber || 'Revisión manual') + '</b> · ' + esc(fmtDrDateTime(pm.createdAt || pm.createdAtMs)) + '</div>'
           + (pm.status === 'rejected' && pm.rejectReason ? '<div style="font-size:12px;color:#b42318;margin-top:2px">Motivo: ' + esc(pm.rejectReason) + '</div>' : '')
+          + (pm.status === 'approved' ? '<div style="margin-top:6px"><button type="button" class="btn ghost sm mrd-client-print-receipt" data-receipt-pay-id="' + esc(pm.id) + '">🖨️ Ver / Imprimir recibo</button></div>' : '')
           + '</div>';
       }).join('');
     }
@@ -1697,8 +2401,8 @@
       + '<h2>🌐 Navegadores</h2>'
       + '<button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>'
       + '</div>'
-      + '<p class="mrd-cp-sub">MacroRD Browser: descarga, tu plan y tus pagos en un solo lugar.</p>'
-      + dlHtml + planHtml + paysHtml
+      + '<p class="mrd-cp-sub">MacroRD Browser: descarga, tu plan, tus PCs, licencias y pagos en un solo lugar.</p>'
+      + expiryBannerHtml + dlHtml + planHtml + devicesHtml + licensesHtml + guideHtml + paysHtml + supportHtml
       + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
   }
 
@@ -1775,7 +2479,8 @@
       if (state.step === 'checkout') {
         const plan = PLANS[state.planId] || PLANS.pro;
         const dopStr = fmtDop(plan.price, rate);
-        const bank = state.bankId ? PAYMENT_BANKS[state.bankId] : null;
+        const liveBanks = resolveLiveBanks(state.payCfg && state.payCfg.banks);
+        const bank = state.bankId ? (liveBanks[state.bankId] || null) : null;
         const canSubmit = Boolean(
           state.bankId &&
           state.receiptDataUrl &&
@@ -1855,12 +2560,12 @@
           <div style="font-size:13px;font-weight:800;margin:0 0 6px">1. Elige el banco para transferir:</div>
           <div class="mrd-bank-grid">
             <button type="button" class="mrd-bank-btn ${state.bankId === 'bhd' ? 'sel' : ''}" data-bank="bhd">
-              <b>🏦 BHD León</b>
-              <span>BHD Ahorro</span>
+              <b>🏦 ${esc(liveBanks.bhd.name)}</b>
+              <span>${esc(liveBanks.bhd.accountType)}</span>
             </button>
             <button type="button" class="mrd-bank-btn ${state.bankId === 'banreservas' ? 'sel' : ''}" data-bank="banreservas">
-              <b>🏦 Banreservas</b>
-              <span>Cuenta de Ahorro</span>
+              <b>🏦 ${esc(liveBanks.banreservas.name)}</b>
+              <span>${esc(liveBanks.banreservas.accountType)}</span>
             </button>
           </div>
 
@@ -1973,6 +2678,33 @@
             render();
           });
         }
+        const reqDevBtn = card.querySelector('#mrd-client-req-dev-release');
+        if (reqDevBtn) {
+          reqDevBtn.addEventListener('click', async () => {
+            const reason = typeof window !== 'undefined' ? window.prompt('Motivo de la solicitud de liberación de PCs (opcional, ej: cambié de computadora):', '') : '';
+            if (reason === null) return;
+            try {
+              reqDevBtn.disabled = true;
+              reqDevBtn.textContent = 'Enviando solicitud...';
+              const res = await requestClientDeviceRelease(state.clientStatus.at, reason);
+              if (state.clientStatus.data) state.clientStatus.data.deviceResetRequest = res.request;
+              state.devReqOk = true;
+              state.devReqMsg = 'Solicitud enviada al administrador.';
+              render();
+            } catch (err) {
+              state.devReqOk = false;
+              state.devReqMsg = 'Error: ' + err.message;
+              render();
+            }
+          });
+        }
+        card.querySelectorAll('.mrd-client-print-receipt').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const pid = btn.getAttribute('data-receipt-pay-id');
+            const pm = (state.myPayments || []).find((x) => x && x.id === pid);
+            if (pm) openClientPaymentReceiptModal(pm, state.clientStatus.data && state.clientStatus.data.username);
+          });
+        });
         return;
       }
 
@@ -2104,10 +2836,15 @@
         return;
       }
 
-      if (t.closest('#tabbar button[data-mrd-tab="nav"]')) {
+      const tbNavBtn = t.closest('#tabbar button[data-mrd-tab="nav"]');
+      if (tbNavBtn) {
         e.preventDefault();
         e.stopPropagation();
-        mrdOpenNavTab(null);
+        if (tbNavBtn.getAttribute('data-mrd-mode') === 'client' || !mrdAdminVisible()) {
+          mrdOpenClientPlanModal('');
+        } else {
+          mrdOpenNavTab(null);
+        }
         return;
       }
 
@@ -2135,8 +2872,10 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        const lb = document.getElementById('mrd-receipt-lightbox');
-        if (lb) { lb.remove(); return; }
+        for (const id of ['mrd-receipt-lightbox', 'mrd-client-receipt-modal', 'mrd-admin-lic-modal', 'mrd-admin-detail-modal']) {
+          const el = document.getElementById(id);
+          if (el) { el.remove(); return; }
+        }
         if (document.getElementById('mrd-client-plan-modal')) mrdCloseClientPlanModal();
       }
     });
