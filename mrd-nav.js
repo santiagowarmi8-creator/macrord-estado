@@ -1,9 +1,7 @@
 /**
- * MacroRD Browser — Pestaña "Navegadores" para Panel Admin de ghostdr.app
- * Aislada: no toca "Actualizar bot", versions.json, descargas ni /bot/lic.
- * Soporta planes (Básico $25/10, Pro $50/20, Premium $100/40), gracia 24h,
- * renovaciones (+7d/+30d), bloqueo/desbloqueo, control persistente de PCs
- * (X / Y PCs, hostnames, quitar PC individual, resetear PCs), broadcast y renewUrl.
+ * MacroRD Browser — Pestaña "Navegadores" + Flujo de Pagos (BHD / Banreservas)
+ * para Panel Admin y Clientes de ghostdr.app.
+ * Aislado: no toca app.js, "Actualizar bot", versions.json, descargas ni /bot/lic.
  */
 (function initGhostDrNavegadoresTab(globalScope) {
   const DEFAULT_WORKER = 'https://ghostrd-codigos.santiagowarmi8.workers.dev';
@@ -12,7 +10,31 @@
     pro: { id: 'pro', name: 'Pro', max: 20, price: 50 },
     premium: { id: 'premium', name: 'Premium', max: 40, price: 100 },
   };
+  const PAYMENT_BANKS = {
+    bhd: {
+      id: 'bhd',
+      name: 'Banco BHD León',
+      accountType: 'BHD Ahorro',
+      holder: 'Warmi Santiago',
+      accountNumber: '37749760014',
+      cedula: '402-0875540-1',
+    },
+    banreservas: {
+      id: 'banreservas',
+      name: 'Banreservas',
+      accountType: 'Cuenta de Ahorro',
+      holder: 'Warmi Santiago',
+      accountNumber: '4233017812',
+      cedula: '',
+    },
+  };
+  const DEFAULT_PAY_CFG = {
+    usdToDopRate: 60.50,
+    confirmTimeText: '5 a 30 minutos',
+  };
   const GRACE_MS = 24 * 60 * 60 * 1000;
+  let mrdPendingPaymentsBadge = 0;
+  let mrdLastBadgeFetch = 0;
 
   function getWorkerBase() {
     const inp = typeof document !== 'undefined' && document.getElementById('set-url');
@@ -47,6 +69,10 @@
     return hex(await crypto.subtle.digest('SHA-256', enc.encode(str)));
   }
 
+  async function sha256BufferHex(buf) {
+    return hex(await crypto.subtle.digest('SHA-256', buf));
+  }
+
   async function hmacB64u(secret, msg) {
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -59,6 +85,218 @@
     return hex(a);
   }
 
+  function fmtDop(usd, rate) {
+    const r = Number(rate) > 0 ? Number(rate) : DEFAULT_PAY_CFG.usdToDopRate;
+    const dop = Math.round(Number(usd || 0) * r);
+    try { return dop.toLocaleString('es-DO'); } catch { return String(dop); }
+  }
+
+  function fmtRate(rate) {
+    const r = Number(rate) > 0 ? Number(rate) : DEFAULT_PAY_CFG.usdToDopRate;
+    return r.toFixed(2);
+  }
+
+  function fmtDrDateTime(isoOrMs) {
+    if (!isoOrMs) return '—';
+    try {
+      const d = new Date(isoOrMs);
+      return d.toLocaleString('es-DO', {
+        timeZone: 'America/Santo_Domingo',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }) + ' (RD)';
+    } catch {
+      return String(isoOrMs).slice(0, 19).replace('T', ' ');
+    }
+  }
+
+  async function copyTextWithFeedback(text, btn) {
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {}
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        copied = true;
+      } catch {}
+    }
+    if (btn && copied) {
+      const orig = btn.textContent;
+      btn.textContent = '✓ Copiado';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        if (btn.isConnected) {
+          btn.textContent = orig;
+          btn.classList.remove('copied');
+        }
+      }, 1500);
+    }
+  }
+
+  // ---------- OCR automático para comprobantes BHD León / Banreservas ----------
+  let mrdTesseractPromise = null;
+  function loadTesseractLib() {
+    if (typeof window === 'undefined') return Promise.reject(new Error('no_window'));
+    if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
+      return Promise.resolve(window.Tesseract);
+    }
+    if (mrdTesseractPromise) return mrdTesseractPromise;
+    mrdTesseractPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      script.async = true;
+      const timer = setTimeout(() => {
+        mrdTesseractPromise = null;
+        reject(new Error('tesseract_load_timeout'));
+      }, 12000);
+      script.onload = () => {
+        clearTimeout(timer);
+        if (window.Tesseract && typeof window.Tesseract.recognize === 'function') resolve(window.Tesseract);
+        else { mrdTesseractPromise = null; reject(new Error('tesseract_missing')); }
+      };
+      script.onerror = () => {
+        clearTimeout(timer);
+        mrdTesseractPromise = null;
+        reject(new Error('tesseract_load_error'));
+      };
+      document.head.appendChild(script);
+    });
+    return mrdTesseractPromise;
+  }
+
+  const EXCLUDED_NUMS = new Set([
+    '37749760014', // BHD Warmi
+    '4233017812',  // Banreservas Warmi
+    '40208755401', // Cedula Warmi
+  ]);
+
+  function isExcludedConfCandidate(raw) {
+    const clean = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length < 5 || clean.length > 24) return true;
+    const digits = clean.replace(/[^0-9]/g, '');
+    if (digits.length < 4) return true;
+    if (EXCLUDED_NUMS.has(clean) || EXCLUDED_NUMS.has(digits)) return true;
+    // Exclude obvious dates like 20261224 or 24122026
+    if (/^(202[4-9](0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])|(0[1-9]|[12][0-9]|3[01])(0[1-9]|1[0-2])202[4-9])$/.test(clean)) return true;
+    return false;
+  }
+
+  function extractConfirmationFromText(text) {
+    const raw = String(text || '');
+    if (!raw.trim()) return { found: false, value: '' };
+
+    // 1. Labeled on same line (Spanish/English bank receipt terms)
+    const labelRe = /(?:no\.?\s*(?:de\s*)?|n[uú]mero\s*(?:de\s*)?|n[°ºo]\.?\s*|#\s*)?(?:confirmaci[oó]n|referencia|comprobante|autorizaci[oó]n|transacci[oó]n|operaci[oó]n|secuencia|recibo|voucher|tracking|c[oó]digo\s*(?:de\s*)?(?:confirmaci[oó]n|referencia|aprobaci[oó]n))\s*[:#\-.\s]{0,8}([A-Z0-9][A-Z0-9\-]{4,24})/gi;
+    let m;
+    while ((m = labelRe.exec(raw)) !== null) {
+      const cand = String(m[1] || '').replace(/^-+|-+$/g, '').trim();
+      if (!isExcludedConfCandidate(cand)) {
+        return { found: true, value: cand.toUpperCase() };
+      }
+    }
+
+    // 2. Label on line i, value on line i+1
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const lineLabelRe = /(confirmaci[oó]n|referencia|comprobante|autorizaci[oó]n|transacci[oó]n|operaci[oó]n|secuencia|recibo|aprobaci[oó]n)/i;
+    for (let i = 0; i < lines.length - 1; i++) {
+      if (lineLabelRe.test(lines[i])) {
+        const nextLine = lines[i + 1];
+        const tokMatch = nextLine.match(/\b([A-Z0-9][A-Z0-9\-]{4,22})\b/i);
+        if (tokMatch && !isExcludedConfCandidate(tokMatch[1])) {
+          return { found: true, value: tokMatch[1].toUpperCase() };
+        }
+      }
+    }
+
+    // 3. Fallback: prominent 7–18 char alphanumeric/numeric code (excluding account numbers, cédula, amounts)
+    const stripped = raw
+      .replace(/RD\$\s*[\d,.]+/gi, ' ')
+      .replace(/US\$\s*[\d,.]+/gi, ' ')
+      .replace(/\$\s*[\d,.]+/g, ' ')
+      .replace(/\b402[-\s]?0875540[-\s]?1\b/g, ' ')
+      .replace(/\b37749760014\b/g, ' ')
+      .replace(/\b4233017812\b/g, ' ')
+      .replace(/\b(?:809|829|849)[-\s]?\d{3}[-\s]?\d{4}\b/g, ' ');
+    const tokens = stripped.match(/\b[A-Z0-9]{6,18}\b/gi) || [];
+    for (const tok of tokens) {
+      const digits = tok.replace(/[^0-9]/g, '');
+      if (digits.length >= 6 && !isExcludedConfCandidate(tok)) {
+        return { found: true, value: tok.toUpperCase() };
+      }
+    }
+
+    return { found: false, value: '' };
+  }
+
+  function compressReceiptFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1080;
+          let w = img.naturalWidth || img.width || 800;
+          let h = img.naturalHeight || img.height || 800;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, w);
+          canvas.height = Math.max(1, h);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+          URL.revokeObjectURL(url);
+          resolve(dataUrl);
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('No se pudo leer la imagen seleccionada.'));
+      };
+      img.src = url;
+    });
+  }
+
+  async function runReceiptOcr(dataUrl) {
+    try {
+      const Tesseract = await loadTesseractLib();
+      const ocrTask = Tesseract.recognize(dataUrl, 'eng');
+      const timeoutTask = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr_timeout')), 20000));
+      const result = await Promise.race([ocrTask, timeoutTask]);
+      const text = result && result.data && result.data.text ? result.data.text : '';
+      const parsed = extractConfirmationFromText(text);
+      if (parsed.found) {
+        return { ocrStatus: 'auto', confirmationNumber: parsed.value };
+      }
+      return { ocrStatus: 'manual_review', confirmationNumber: 'Revisión manual requerida' };
+    } catch {
+      return { ocrStatus: 'manual_review', confirmationNumber: 'Revisión manual requerida' };
+    }
+  }
+
+  // ---------- API calls ----------
   async function callMrdAdmin(authOpt, payload) {
     const op = String((payload && payload.op) || 'list');
     const p = {};
@@ -92,9 +330,36 @@
     });
     const data = await res.json().catch(() => ({ ok: false, error: 'invalid_response' }));
     if (!res.ok || data.ok === false) {
-      throw new Error(data.error || data.why || ('HTTP ' + res.status));
+      throw new Error(data.message || data.error || data.why || ('HTTP ' + res.status));
     }
     return data;
+  }
+
+  async function fetchPaymentConfig() {
+    try {
+      const res = await fetch(getWorkerBase() + '/mrd/payment/config', { method: 'GET' });
+      const data = await res.json().catch(() => null);
+      if (data && data.ok) {
+        return {
+          usdToDopRate: Number(data.usdToDopRate) > 0 ? Number(data.usdToDopRate) : DEFAULT_PAY_CFG.usdToDopRate,
+          confirmTimeText: String(data.confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText),
+        };
+      }
+    } catch {}
+    return { ...DEFAULT_PAY_CFG };
+  }
+
+  async function fetchMyPayments(at) {
+    if (!at) return [];
+    try {
+      const res = await fetch(getWorkerBase() + '/mrd/payment/my', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ at }),
+      });
+      const data = await res.json().catch(() => null);
+      return data && data.ok && Array.isArray(data.payments) ? data.payments : [];
+    } catch { return []; }
   }
 
   function statusBadge(rec, nowMs) {
@@ -145,6 +410,39 @@
     });
   }
 
+  function updatePendingBadgesDom(count) {
+    mrdPendingPaymentsBadge = Math.max(0, Number(count) || 0);
+    if (typeof document === 'undefined') return;
+    const targets = [
+      document.querySelector('#tabbar button[data-mrd-tab="nav"]'),
+      document.querySelector('#v-admin .tabs button[data-tab="nav"]'),
+    ];
+    targets.forEach((btn) => {
+      if (!btn) return;
+      let dot = btn.querySelector('.mrd-nav-badge');
+      if (mrdPendingPaymentsBadge > 0) {
+        if (!dot) {
+          dot = document.createElement('em');
+          dot.className = 'mrd-nav-badge';
+          btn.appendChild(dot);
+        }
+        dot.textContent = mrdPendingPaymentsBadge > 99 ? '99+' : String(mrdPendingPaymentsBadge);
+      } else if (dot) {
+        dot.remove();
+      }
+    });
+  }
+
+  function maybeRefreshAdminBadge() {
+    const now = Date.now();
+    if (now - mrdLastBadgeFetch < 30000) return;
+    if (!mrdAdminVisible() || !getAdminSecret()) return;
+    mrdLastBadgeFetch = now;
+    callMrdAdmin({}, { op: 'list_payments' })
+      .then((res) => { if (res && res.ok) updatePendingBadgesDom(res.pendingCount || 0); })
+      .catch(() => {});
+  }
+
   function injectStylesOnce() {
     if (typeof document === 'undefined' || document.getElementById('mrd-nav-styles')) return;
     const style = document.createElement('style');
@@ -174,8 +472,67 @@
       .mrd-msg.ok{color:#147a3f}
       .mrd-msg.err{color:#b42318}
       .mrd-search{width:100%;padding:9px 12px;border-radius:12px;border:1px solid var(--line,#e6cfc0);margin:0 0 10px;font-size:14px}
+      .mrd-subtabs{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
+      .mrd-subtab{flex:1;min-width:130px;padding:10px 12px;border-radius:14px;border:2px solid var(--line,#f1dfd3);background:#fff;color:var(--ink,#2b1c12);font-weight:800;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+      .mrd-subtab.on{border-color:#F7A440;background:#fff6ec;color:#b5620c}
+      .mrd-pill-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#e11d48;color:#fff;font-size:11px;font-weight:800}
+      .mrd-pay-filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+      .mrd-pf-btn{padding:6px 11px;border-radius:999px;border:1px solid var(--line,#e6cfc0);background:#fff;color:#5b463a;font-size:12px;font-weight:700;cursor:pointer}
+      .mrd-pf-btn.on{background:#F7A440;border-color:#F7A440;color:#fff}
+      .mrd-pay-card{border:1px solid var(--line,#f1dfd3);border-radius:16px;padding:13px;margin:0 0 10px;background:#fff}
+      .mrd-pay-card.pending{border-left:4px solid #F7A440}
+      .mrd-pay-card.approved{border-left:4px solid #16a34a}
+      .mrd-pay-card.rejected{border-left:4px solid #dc2626}
+      .mrd-pay-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;font-weight:800;background:#fffaf6;border:1px solid #ebd6c8;padding:3px 8px;border-radius:8px;color:#2b1c12}
+      .mrd-lightbox{position:fixed;inset:0;z-index:4000;background:rgba(20,10,16,.84);display:flex;align-items:center;justify-content:center;padding:14px}
+      .mrd-lightbox-card{background:#fff;border-radius:20px;padding:14px;max-width:560px;width:100%;max-height:92vh;overflow-y:auto;box-sizing:border-box}
+      .mrd-lightbox-card img{width:100%;height:auto;max-height:66vh;object-fit:contain;border-radius:12px;border:1px solid #eee;background:#f9f9f9}
+      .mrd-nav-badge{position:absolute;top:2px;right:8px;min-width:17px;height:17px;padding:0 5px;border-radius:999px;background:#e11d48;color:#fff;font-size:10px;font-weight:800;font-style:normal;line-height:17px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+      #tabbar button[data-mrd-tab="nav"],#v-admin .tabs button[data-tab="nav"]{position:relative}
     `;
     document.head.appendChild(style);
+  }
+
+  function openReceiptLightbox(pay, receiptUrl, onApprove, onReject) {
+    const prev = document.getElementById('mrd-receipt-lightbox');
+    if (prev) prev.remove();
+    const lb = document.createElement('div');
+    lb.id = 'mrd-receipt-lightbox';
+    lb.className = 'mrd-lightbox';
+    lb.innerHTML = `
+      <div class="mrd-lightbox-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+          <div>
+            <strong>Comprobante · ${esc(pay.username)}</strong>
+            <div style="font-size:12px;color:#7a6456">${esc(pay.planName)} · ${esc(pay.bankName)} · $${pay.amountUsd} USD (RD$ ${esc(Number(pay.amountDop || 0).toLocaleString('es-DO'))})</div>
+          </div>
+          <button type="button" class="mrd-cp-x" id="mrd-lb-close" aria-label="Cerrar">✕</button>
+        </div>
+        <div style="margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <span class="mrd-pay-code">Ref: ${esc(pay.confirmationDisplay || pay.confirmationNumber || 'Revisión manual')}</span>
+          ${pay.ocrStatus === 'auto'
+            ? '<span class="mrd-b-green">✓ OCR automático</span>'
+            : '<span class="mrd-b-amber">⚠️ Revisión manual</span>'}
+        </div>
+        <img src="${esc(receiptUrl)}" alt="Capture de comprobante">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          ${pay.status === 'pending' ? `
+            <button type="button" class="btn main sm" id="mrd-lb-approve" style="flex:1">✅ Confirmar y activar plan</button>
+            <button type="button" class="btn danger sm" id="mrd-lb-reject">❌ Rechazar</button>
+          ` : ''}
+          <button type="button" class="btn ghost sm" id="mrd-lb-done">Cerrar</button>
+        </div>
+      </div>
+    `;
+    const close = () => lb.remove();
+    lb.addEventListener('click', (e) => { if (e.target === lb) close(); });
+    lb.querySelector('#mrd-lb-close').addEventListener('click', close);
+    lb.querySelector('#mrd-lb-done').addEventListener('click', close);
+    const appBtn = lb.querySelector('#mrd-lb-approve');
+    if (appBtn && onApprove) appBtn.addEventListener('click', () => { close(); onApprove(); });
+    const rejBtn = lb.querySelector('#mrd-lb-reject');
+    if (rejBtn && onReject) rejBtn.addEventListener('click', () => { close(); onReject(); });
+    document.body.appendChild(lb);
   }
 
   async function mountNavegadoresTab(containerEl, opts = {}) {
@@ -184,11 +541,16 @@
     const authOpt = { adminToken: opts.adminToken || '', adminSecret: opts.adminSecret || '' };
     const accountsMap = opts.accountsMap || {};
     const filterVal = opts._filter || '';
+    const activeSubtab = opts._subtab || 'clients';
+    const activePayFilter = opts._payFilter || 'pending';
 
     containerEl.innerHTML = '<div class="card"><p class="hint">Cargando panel de MacroRD Browser...</p></div>';
-    let data;
+    let data, payData;
     try {
-      data = await callMrdAdmin(authOpt, { op: 'list' });
+      [data, payData] = await Promise.all([
+        callMrdAdmin(authOpt, { op: 'list' }),
+        callMrdAdmin(authOpt, { op: 'list_payments' }),
+      ]);
     } catch (err) {
       containerEl.innerHTML = `<div class="card"><h3>🌐 Navegadores MacroRD</h3><p class="mrd-msg err">No se pudo cargar: ${esc(err.message)}</p><button type="button" class="btn ghost sm" id="mrd-retry">Reintentar</button></div>`;
       const rBtn = containerEl.querySelector('#mrd-retry');
@@ -199,8 +561,14 @@
     const nowMs = data.serverTime || Date.now();
     const users = data.users || {};
     const cfg = data.config || {};
-    const uids = Array.from(new Set([...Object.keys(accountsMap), ...Object.keys(users)]));
+    const payments = (payData && Array.isArray(payData.payments)) ? payData.payments : [];
+    const pendingPayments = payments.filter((p) => p && p.status === 'pending');
+    const approvedPayments = payments.filter((p) => p && p.status === 'approved');
+    const rejectedPayments = payments.filter((p) => p && p.status === 'rejected');
+    const pendingCount = pendingPayments.length;
+    updatePendingBadgesDom(pendingCount);
 
+    const uids = Array.from(new Set([...Object.keys(accountsMap), ...Object.keys(users)]));
     let estRevenue = 0;
     let cBasico = 0, cPro = 0, cPremium = 0, cAlert = 0, cLocked = 0;
     const records = uids.map((uid) => {
@@ -233,6 +601,197 @@
       return { rec, st };
     });
 
+    const subtabsHtml = `
+      <div class="mrd-subtabs">
+        <button type="button" class="mrd-subtab ${activeSubtab === 'clients' ? 'on' : ''}" data-mrd-subtab="clients">👥 Clientes (${records.length})</button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'payments' ? 'on' : ''}" data-mrd-subtab="payments">
+          💳 Pagos ${pendingCount > 0 ? '<span class="mrd-pill-cnt">' + pendingCount + '</span>' : '(' + payments.length + ')'}
+        </button>
+      </div>
+    `;
+
+    const reload = (override = {}) => mountNavegadoresTab(containerEl, {
+      ...opts,
+      _filter: (containerEl.querySelector('#mrd-filter') || {}).value || filterVal,
+      _subtab: activeSubtab,
+      _payFilter: activePayFilter,
+      ...override,
+    });
+
+    if (activeSubtab === 'payments') {
+      const rateVal = Number(cfg.usdToDopRate) > 0 ? Number(cfg.usdToDopRate) : DEFAULT_PAY_CFG.usdToDopRate;
+      const timeVal = String(cfg.confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText);
+      const shownPayments = activePayFilter === 'pending'
+        ? pendingPayments
+        : activePayFilter === 'approved'
+          ? approvedPayments
+          : activePayFilter === 'rejected'
+            ? rejectedPayments
+            : payments;
+
+      const payCardsHtml = shownPayments.length
+        ? shownPayments.map((pay) => {
+            const stPill = pay.status === 'approved'
+              ? '<span class="mrd-b-green">✅ Aprobado</span>'
+              : pay.status === 'rejected'
+                ? '<span class="mrd-b-red">❌ Rechazado</span>'
+                : '<span class="mrd-b-amber">⏳ Pendiente</span>';
+            const ocrPill = pay.ocrStatus === 'auto'
+              ? '<span class="mrd-b-green">✓ OCR automático</span>'
+              : '<span class="mrd-b-amber">⚠️ Revisión manual</span>';
+            const dopStr = Number(pay.amountDop || Math.round((pay.amountUsd || 0) * rateVal)).toLocaleString('es-DO');
+            return `
+              <div class="mrd-pay-card ${esc(pay.status)}" data-pay-id="${esc(pay.id)}">
+                <div class="mrd-row-top">
+                  <div>
+                    <strong>${esc(pay.username || pay.uid)}</strong>
+                    <span style="margin-left:6px;font-size:13px;color:#5b463a">${esc(pay.planName || pay.plan)} (${pay.maxProfiles || ''} nav.)</span>
+                  </div>
+                  <div class="mrd-row-meta">${stPill}</div>
+                </div>
+                <div style="font-size:14px;margin-bottom:6px">
+                  <b>$${pay.amountUsd} USD</b> · <b style="color:#d9770f">RD$ ${esc(dopStr)}</b> · <span>🏦 ${esc(pay.bankName || pay.bank)}</span>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px">
+                  <span style="font-size:12px;color:#7a6456">Nº Confirmación:</span>
+                  <span class="mrd-pay-code">${esc(pay.confirmationDisplay || pay.confirmationNumber || 'Revisión manual')}</span>
+                  ${ocrPill}
+                </div>
+                <div style="font-size:12px;color:#7a6456;margin-bottom:8px">
+                  Enviado: ${esc(fmtDrDateTime(pay.createdAt))}
+                  ${pay.reviewedAt ? ' · Revisado: ' + esc(fmtDrDateTime(pay.reviewedAt)) : ''}
+                  ${pay.rejectReason ? '<div style="color:#b42318;margin-top:3px"><b>Motivo rechazo:</b> ' + esc(pay.rejectReason) + '</div>' : ''}
+                </div>
+                <div class="mrd-row-controls">
+                  <button type="button" class="btn ghost sm mrd-pay-view" data-pay-id="${esc(pay.id)}">🖼️ Ver capture</button>
+                  ${pay.status === 'pending' ? `
+                    <button type="button" class="btn main sm mrd-pay-approve" data-pay-id="${esc(pay.id)}">✅ Confirmar y activar plan</button>
+                    <button type="button" class="btn danger sm mrd-pay-reject" data-pay-id="${esc(pay.id)}">❌ Rechazar</button>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<p class="hint">No hay pagos en esta categoría.</p>';
+
+      containerEl.innerHTML = `
+        ${subtabsHtml}
+        <div class="card form">
+          <h3>⚙️ Configuración de pagos (BHD / Banreservas)</h3>
+          <div class="mrd-grid-2">
+            <label>Tasa USD → RD$ (pesos por dólar)
+              <input id="mrd-paycfg-rate" type="number" step="0.01" min="1" max="10000" value="${esc(fmtRate(rateVal))}">
+            </label>
+            <label>Tiempo estimado de confirmación
+              <input id="mrd-paycfg-time" type="text" maxlength="120" placeholder="5 a 30 minutos" value="${esc(timeVal)}">
+            </label>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" id="mrd-paycfg-save" class="btn main sm">Guardar configuración</button>
+            <button type="button" id="mrd-pay-refresh" class="btn ghost sm">Actualizar</button>
+          </div>
+          <p id="mrd-paycfg-msg" class="mrd-msg"></p>
+        </div>
+
+        <div class="card">
+          <h3>💳 Pagos de planes MacroRD Browser</h3>
+          <div class="mrd-pay-filters">
+            <button type="button" class="mrd-pf-btn ${activePayFilter === 'pending' ? 'on' : ''}" data-pf="pending">Pendientes (${pendingPayments.length})</button>
+            <button type="button" class="mrd-pf-btn ${activePayFilter === 'approved' ? 'on' : ''}" data-pf="approved">Aprobados (${approvedPayments.length})</button>
+            <button type="button" class="mrd-pf-btn ${activePayFilter === 'rejected' ? 'on' : ''}" data-pf="rejected">Rechazados (${rejectedPayments.length})</button>
+            <button type="button" class="mrd-pf-btn ${activePayFilter === 'all' ? 'on' : ''}" data-pf="all">Todos (${payments.length})</button>
+          </div>
+          <p id="mrd-pay-list-msg" class="mrd-msg"></p>
+          <div id="mrd-pay-list-body">${payCardsHtml}</div>
+        </div>
+      `;
+
+      const setMsg = (sel, text, ok) => {
+        const el = containerEl.querySelector(sel);
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'mrd-msg ' + (ok ? 'ok' : 'err');
+      };
+
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      containerEl.querySelectorAll('[data-pf]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _payFilter: b.getAttribute('data-pf') }));
+      });
+      containerEl.querySelector('#mrd-pay-refresh').addEventListener('click', () => reload());
+
+      containerEl.querySelector('#mrd-paycfg-save').addEventListener('click', async () => {
+        const rate = Number(containerEl.querySelector('#mrd-paycfg-rate').value);
+        const confirmTimeText = containerEl.querySelector('#mrd-paycfg-time').value.trim();
+        if (!Number.isFinite(rate) || rate <= 0) {
+          setMsg('#mrd-paycfg-msg', 'Ingresa una tasa USD → RD$ válida.', false);
+          return;
+        }
+        try {
+          setMsg('#mrd-paycfg-msg', 'Guardando...', true);
+          await callMrdAdmin(authOpt, {
+            op: 'update_payment_config',
+            usdToDopRate: rate,
+            confirmTimeText: confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText,
+          });
+          setMsg('#mrd-paycfg-msg', 'Configuración de pagos guardada.', true);
+        } catch (err) {
+          setMsg('#mrd-paycfg-msg', 'Error: ' + err.message, false);
+        }
+      });
+
+      const doApprove = async (payId) => {
+        try {
+          setMsg('#mrd-pay-list-msg', 'Confirmando pago y activando plan...', true);
+          await callMrdAdmin(authOpt, { op: 'approve_payment', paymentId: payId });
+          reload();
+        } catch (err) {
+          setMsg('#mrd-pay-list-msg', 'Error al aprobar: ' + err.message, false);
+        }
+      };
+
+      const doReject = async (payId) => {
+        const reason = typeof window !== 'undefined' ? window.prompt('Motivo del rechazo (opcional):', '') : '';
+        if (reason === null) return;
+        try {
+          setMsg('#mrd-pay-list-msg', 'Rechazando pago...', true);
+          await callMrdAdmin(authOpt, { op: 'reject_payment', paymentId: payId, rejectReason: reason });
+          reload();
+        } catch (err) {
+          setMsg('#mrd-pay-list-msg', 'Error al rechazar: ' + err.message, false);
+        }
+      };
+
+      containerEl.querySelectorAll('.mrd-pay-approve').forEach((btn) => {
+        btn.addEventListener('click', () => doApprove(btn.dataset.payId));
+      });
+      containerEl.querySelectorAll('.mrd-pay-reject').forEach((btn) => {
+        btn.addEventListener('click', () => doReject(btn.dataset.payId));
+      });
+      containerEl.querySelectorAll('.mrd-pay-view').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const payId = btn.dataset.payId;
+          const pay = payments.find((x) => x.id === payId);
+          if (!pay) return;
+          const orig = btn.textContent;
+          btn.textContent = 'Cargando...';
+          btn.disabled = true;
+          try {
+            const res = await callMrdAdmin(authOpt, { op: 'get_payment_receipt', paymentId: payId });
+            openReceiptLightbox(pay, res.receiptImage, () => doApprove(payId), () => doReject(payId));
+          } catch (err) {
+            setMsg('#mrd-pay-list-msg', 'No se pudo cargar el capture: ' + err.message, false);
+          } finally {
+            btn.textContent = orig;
+            btn.disabled = false;
+          }
+        });
+      });
+      return;
+    }
+
+    // ---------- Sub-tab: Clientes ----------
     const q = filterVal.trim().toLowerCase();
     const visible = q
       ? records.filter(({ rec }) => rec.username.toLowerCase().includes(q) || rec.uid.toLowerCase().includes(q))
@@ -288,10 +847,11 @@
       : '<p class="hint">No hay clientes registrados en MacroRD Browser todavía. Aparecen automáticamente al iniciar sesión o puedes agregar uno arriba.</p>';
 
     containerEl.innerHTML = `
+      ${subtabsHtml}
       <div class="mrd-kpis">
         <div class="mrd-kpi"><b>$${estRevenue}</b><span>Ingresos est./mes</span></div>
         <div class="mrd-kpi"><b>${cBasico} / ${cPro} / ${cPremium}</b><span>Básico · Pro · Premium</span></div>
-        <div class="mrd-kpi"><b>${cAlert}</b><span>Por vencer / Gracia 24h</span></div>
+        <div class="mrd-kpi"><b>${pendingCount}</b><span>Pagos pendientes</span></div>
         <div class="mrd-kpi"><b>${cLocked}</b><span>Bloqueados</span></div>
       </div>
 
@@ -360,9 +920,10 @@
       el.className = 'mrd-msg ' + (ok ? 'ok' : 'err');
     };
 
-    const reload = () => mountNavegadoresTab(containerEl, { ...opts, _filter: (containerEl.querySelector('#mrd-filter') || {}).value || '' });
-
-    containerEl.querySelector('#mrd-refresh').addEventListener('click', reload);
+    containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+      b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+    });
+    containerEl.querySelector('#mrd-refresh').addEventListener('click', () => reload());
 
     containerEl.querySelector('#mrd-filter').addEventListener('input', mrdFilterHandler);
     function mrdFilterHandler(e) {
@@ -372,7 +933,7 @@
         card.hidden = Boolean(val && !txt.includes(val));
       });
     }
-    if (filterVal) mrdFilterHandler({ target: containerEl.querySelector("#mrd-filter") });
+    if (filterVal) mrdFilterHandler({ target: containerEl.querySelector('#mrd-filter') });
 
     containerEl.querySelector('#mrd-cfg-save').addEventListener('click', async () => {
       try {
@@ -436,13 +997,14 @@
     containerEl.querySelectorAll('.mrd-btn-renew').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const uid = btn.dataset.uid;
-        const rec = users[uid] || {};
-        const base = rec.subEnd && rec.subEnd > nowMs ? rec.subEnd : nowMs;
+        const days = Number(btn.dataset.days) || 30;
+        const cur = users[uid] || {};
+        const base = Math.max(nowMs, Number(cur.subEnd || 0));
         try {
           await callMrdAdmin(authOpt, {
             op: 'update_account',
             uid,
-            record: { subEnd: base + Number(btn.dataset.days || 30) * 86400000, locked: false },
+            record: { subEnd: base + days * 86400000, locked: false },
           });
           reload();
         } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
@@ -451,12 +1013,9 @@
 
     containerEl.querySelectorAll('.mrd-btn-lock').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        const lock = btn.dataset.lock === '1';
         try {
-          await callMrdAdmin(authOpt, {
-            op: 'update_account',
-            uid: btn.dataset.uid,
-            record: { locked: btn.dataset.lock === '1' },
-          });
+          await callMrdAdmin(authOpt, { op: 'update_account', uid: btn.dataset.uid, record: { locked: lock } });
           reload();
         } catch (err) { setMsg('#mrd-list-msg', 'Error: ' + err.message, false); }
       });
@@ -489,12 +1048,10 @@
     });
   }
 
-
   // =====================================================================
   // Panel: botón "🌐 Navs" en la barra inferior del admin, acceso rápido
-  // "🌐 Plan Navegador" en cada tarjeta de Cuentas, y vista de planes para
-  // clientes (?plan=basico|pro|premium + menú ☰). Aislado: no toca app.js,
-  // "Actualizar bot", versions.json ni descargas.
+  // "🌐 Plan Navegador" en cada tarjeta de Cuentas, y vista de planes +
+  // pago BHD/Banreservas con OCR anti-fraude para clientes (?plan=...).
   // =====================================================================
   let mrdNavOpen = false;
   let mrdPendingFocus = null;
@@ -513,17 +1070,18 @@
     const st = document.createElement('style');
     st.id = 'mrd-extra-styles';
     st.textContent = [
-      '#tabbar button[data-mrd-tab]{cursor:pointer;-webkit-tap-highlight-color:transparent}',
+      '#tabbar button[data-mrd-tab]{cursor:pointer;-webkit-tap-highlight-color:transparent;position:relative}',
       '#tabbar.mrd-tb5 button{padding:6px 1px;font-size:11px;min-width:0}',
       '#tabbar.mrd-tb5 button i{font-size:19px}',
       '#tabbar.mrd-tb5 button span{white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
       '.mrd-acc-nav-btn{border-color:#F7A440!important;color:#b5620c!important;font-weight:700!important}',
       '#mrd-client-plan-modal{position:fixed;inset:0;z-index:3000;background:#3c1e2d73;display:flex;align-items:flex-end;justify-content:center;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}',
-      '#mrd-client-plan-modal .mrd-cp-card{background:#fff;border-radius:24px;padding:18px 16px;width:100%;max-width:520px;max-height:calc(100% - 8px);overflow-y:auto;box-shadow:0 18px 40px -10px #501e3259;color:var(--ink,#2b1c12);font-family:var(--fb,system-ui,sans-serif);box-sizing:border-box}',
+      '#mrd-client-plan-modal .mrd-cp-card{background:#fff;border-radius:24px;padding:18px 16px;width:100%;max-width:540px;max-height:calc(100% - 8px);overflow-y:auto;box-shadow:0 18px 40px -10px #501e3259;color:var(--ink,#2b1c12);font-family:var(--fb,system-ui,sans-serif);box-sizing:border-box}',
       '#mrd-client-plan-modal *{box-sizing:border-box}',
       '.mrd-cp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 4px}',
       '.mrd-cp-head h2{margin:0;font-size:20px}',
       '.mrd-cp-x{border:0;background:#fff1e0;color:#b5620c;border-radius:999px;width:34px;height:34px;font-size:18px;font-weight:800;cursor:pointer;flex:none}',
+      '.mrd-cp-back{border:0;background:#fff1e0;color:#b5620c;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:800;cursor:pointer}',
       '.mrd-cp-sub{margin:0 0 12px;font-size:13px;color:#7a6456}',
       '.mrd-cp-status{border:1px solid var(--line,#f1dfd3);background:#fffaf6;border-radius:16px;padding:12px;margin:0 0 12px;font-size:14px}',
       '.mrd-cp-status h3{margin:0 0 6px;font-size:15px}',
@@ -531,18 +1089,39 @@
       '.mrd-cp-status .mrd-cp-line span{color:#7a6456}',
       '.mrd-cp-plans{display:grid;grid-template-columns:1fr;gap:10px;margin:0 0 12px}',
       '@media (min-width:600px){#mrd-client-plan-modal{align-items:center}.mrd-cp-plans{grid-template-columns:repeat(3,1fr)}}',
-      '.mrd-cp-plan{position:relative;border:2px solid var(--line,#f1dfd3);border-radius:16px;padding:12px;background:#fff;cursor:pointer;text-align:left}',
+      '.mrd-cp-plan{position:relative;border:2px solid var(--line,#f1dfd3);border-radius:16px;padding:12px;background:#fff;cursor:pointer;text-align:left;transition:border-color .15s,background .15s}',
       '.mrd-cp-plan.sel{border-color:#F7A440;background:#fff6ec;box-shadow:0 6px 18px -10px #f08c2288}',
       '.mrd-cp-plan h3{margin:0 0 4px;font-size:16px}',
-      '.mrd-cp-plan .mrd-cp-n{font-size:14px;color:#5b463a}',
-      '.mrd-cp-plan .mrd-cp-price{font-size:20px;font-weight:800;color:#d9770f;margin-top:4px}',
-      '.mrd-cp-plan .mrd-cp-price small{font-size:12px;font-weight:600;color:#7a6456}',
-      '.mrd-cp-badge{position:absolute;top:-10px;right:10px;background:linear-gradient(180deg,#FBB55E,#F08C22);color:#fff;font-size:11px;font-weight:800;border-radius:999px;padding:3px 9px}',
-      '.mrd-cp-cta{display:block;width:100%;text-align:center;border:0;border-radius:14px;padding:13px;font:800 15px var(--fb,system-ui,sans-serif);color:#fff;background:linear-gradient(180deg,#FBB55E,#F08C22);cursor:pointer;text-decoration:none;margin:0 0 8px}',
-      '.mrd-cp-note{font-size:13px;color:#5b463a;background:#fff6ec;border-radius:12px;padding:10px 12px;margin:0 0 8px}',
-      '.mrd-cp-close{display:block;width:100%;border:1px solid var(--line,#f1dfd3);background:#fff;border-radius:14px;padding:12px;font:700 15px var(--fb,system-ui,sans-serif);color:var(--ink,#2b1c12);cursor:pointer}',
-      '.mrd-focus-hl{outline:3px solid #F7A440;outline-offset:2px;border-radius:10px}'
-    ].join('\n');
+      '.mrd-cp-plan .mrd-cp-n{font-size:13px;color:#5b463a}',
+      '.mrd-cp-plan .mrd-cp-price{font-size:19px;font-weight:800;color:#d9770f;margin-top:4px}',
+      '.mrd-cp-plan .mrd-cp-price small{font-size:11px;font-weight:600;color:#7a6456}',
+      '.mrd-cp-plan .mrd-cp-dop{font-size:13px;font-weight:800;color:#2b1c12;margin-top:2px}',
+      '.mrd-cp-badge{position:absolute;top:-10px;right:10px;background:#F7A440;color:#fff;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px}',
+      '.mrd-cp-cta{display:block;width:100%;text-align:center;text-decoration:none;border:0;border-radius:14px;padding:13px 16px;font-size:15px;font-weight:800;background:linear-gradient(135deg,#F7A440,#ea7c1e);color:#fff;cursor:pointer;margin:0 0 8px;box-shadow:0 8px 18px -8px #ea7c1e99}',
+      '.mrd-cp-cta:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}',
+      '.mrd-cp-note{font-size:13px;color:#5b463a;background:#fffaf6;border:1px dashed #ebd6c8;border-radius:12px;padding:10px 12px;margin:0 0 8px}',
+      '.mrd-cp-close{display:block;width:100%;border:1px solid var(--line,#e6cfc0);background:#fff;color:var(--ink,#2b1c12);border-radius:14px;padding:11px;font-size:14px;font-weight:700;cursor:pointer}',
+      '.mrd-time-banner{background:#fff4db;border:1px solid #f7cf86;color:#8a4f00;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:700;margin:0 0 12px;display:flex;align-items:center;gap:8px}',
+      '.mrd-bank-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px}',
+      '.mrd-bank-btn{border:2px solid var(--line,#f1dfd3);background:#fff;border-radius:16px;padding:12px 10px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}',
+      '.mrd-bank-btn.sel{border-color:#F7A440;background:#fff6ec;box-shadow:0 6px 16px -10px #f08c2288}',
+      '.mrd-bank-btn b{display:block;font-size:15px;color:#2b1c12}',
+      '.mrd-bank-btn span{font-size:12px;color:#7a6456}',
+      '.mrd-bank-info{border:1px solid #f1dfd3;background:#fffaf6;border-radius:16px;padding:12px;margin:0 0 12px}',
+      '.mrd-bank-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #f3e4d8;font-size:14px}',
+      '.mrd-bank-row:last-child{border-bottom:0}',
+      '.mrd-bank-row small{color:#7a6456;font-size:12px;display:block}',
+      '.mrd-copy-btn{border:1px solid #F7A440;background:#fff;color:#b5620c;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}',
+      '.mrd-copy-btn.copied{background:#147a3f;border-color:#147a3f;color:#fff}',
+      '.mrd-upload-box{border:2px dashed #e6c6ae;background:#fffaf6;border-radius:16px;padding:14px;text-align:center;margin:0 0 12px;cursor:pointer;display:block}',
+      '.mrd-upload-box input{display:none}',
+      '.mrd-upload-preview{max-width:100%;max-height:170px;border-radius:10px;margin-top:8px;border:1px solid #e6cfc0}',
+      '.mrd-conf-field{margin:0 0 12px}',
+      '.mrd-conf-field label{display:block;font-size:13px;font-weight:800;color:#2b1c12;margin:0 0 5px}',
+      '.mrd-conf-field input{width:100%;padding:11px 12px;border-radius:12px;border:1.5px solid #e6cfc0;background:#f7f3ef;color:#2b1c12;font-size:15px;font-weight:800;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;cursor:not-allowed}',
+      '.mrd-conf-hint{font-size:12px;margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
+      '.mrd-my-pay-item{border:1px solid #f1dfd3;border-radius:12px;padding:9px 11px;margin-top:6px;background:#fff;font-size:13px}',
+    ].join('');
     document.head.appendChild(st);
   }
 
@@ -551,130 +1130,124 @@
     return Boolean(v && !v.hidden);
   }
 
-  function mrdOpenNavTab(focus) {
-    const vAdmin = document.getElementById('v-admin');
-    const navPanel = document.getElementById('tab-nav');
-    const navRoot = document.getElementById('mrd-nav-root');
-    if (!vAdmin || !navPanel || !navRoot) return;
-    mrdNavOpen = true;
-    mrdPendingFocus = focus || null;
-    vAdmin.querySelectorAll(':scope > div[id^="tab-"]').forEach((d) => { d.hidden = d !== navPanel; });
-    const adminMas = document.getElementById('admin-mas');
-    if (adminMas) adminMas.hidden = true;
-    vAdmin.querySelectorAll('.tabs button[data-tab]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-tab') === 'nav'));
-    mrdSyncTabbarActive();
-    Promise.resolve(mountNavegadoresTab(navRoot, {})).then(() => mrdApplyPendingFocus()).catch(() => {});
-    try { window.scrollTo(0, 0); } catch (e) {}
-  }
-
-  function mrdCloseNavTab() {
-    const wasOpen = mrdNavOpen;
-    mrdNavOpen = false;
-    mrdPendingFocus = null;
-    const navPanel = document.getElementById('tab-nav');
-    if (navPanel && (wasOpen || mrdAdminVisible())) navPanel.hidden = true;
-    const vAdmin = document.getElementById('v-admin');
-    if (vAdmin) {
-      const topNav = vAdmin.querySelector('.tabs button[data-tab="nav"]');
-      if (topNav) topNav.classList.remove('on');
+  function mrdSetNavHighlight(on) {
+    const tb = document.getElementById('tabbar');
+    if (tb) {
+      const b = tb.querySelector('button[data-mrd-tab="nav"]');
+      if (b) {
+        if (on) tb.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+        else b.classList.remove('on');
+      }
     }
-    const tb = document.querySelector('#tabbar button[data-mrd-tab="nav"]');
-    if (tb) tb.classList.remove('on');
-  }
-
-  function mrdApplyPendingFocus() {
-    const f = mrdPendingFocus;
-    if (!f || !f.username) return;
-    const root = document.getElementById('mrd-nav-root');
-    if (!root) return;
-    const uname = String(f.username).trim();
-    const filter = root.querySelector('#mrd-filter');
-    if (!filter) return;
-    mrdPendingFocus = null;
-    const cards = Array.from(root.querySelectorAll('.mrd-row-card'));
-    const found = cards.some((c) => c.textContent.toLowerCase().includes(uname.toLowerCase()));
-    if (found) {
-      filter.value = uname;
-      filter.dispatchEvent(new Event('input', { bubbles: true }));
-      const hit = cards.find((c) => !c.hidden);
-      if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else {
-      filter.value = '';
-      filter.dispatchEvent(new Event('input', { bubbles: true }));
-      const add = root.querySelector('#mrd-add-user');
-      if (add) {
-        add.value = uname;
-        if (add.scrollIntoView) add.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        add.classList.add('mrd-focus-hl');
-        setTimeout(() => add.classList.remove('mrd-focus-hl'), 3500);
-        try { add.focus({ preventScroll: true }); } catch (e) { try { add.focus(); } catch (e2) {} }
+    const topNav = document.querySelector('#v-admin .tabs button[data-tab="nav"]');
+    if (topNav) {
+      if (on) {
+        document.querySelectorAll('#v-admin .tabs button[data-tab]').forEach((x) => x.classList.toggle('on', x === topNav));
+      } else {
+        topNav.classList.remove('on');
       }
     }
   }
 
-  // ---------- 1. Botón "🌐 Navs" en #tabbar ----------
+  function mrdCloseNavTab() {
+    mrdNavOpen = false;
+    const p = document.getElementById('tab-nav');
+    if (p) p.hidden = true;
+    mrdSetNavHighlight(false);
+  }
+
+  function mrdApplyNavFocus(root, focus) {
+    if (!focus || !focus.username || !root) return;
+    const needle = String(focus.username).trim().toLowerCase();
+    const cards = Array.from(root.querySelectorAll('.mrd-row-card'));
+    const match = cards.find((c) => {
+      const s = c.querySelector('strong');
+      return s && s.textContent.trim().toLowerCase() === needle;
+    });
+    if (match) {
+      const inp = root.querySelector('#mrd-filter');
+      if (inp) { inp.value = focus.username; inp.dispatchEvent(new Event('input')); }
+      match.style.outline = '2px solid #F7A440';
+      match.style.background = '#fffaf2';
+      try { match.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+    } else {
+      const addUser = root.querySelector('#mrd-add-user');
+      if (addUser) {
+        addUser.value = focus.username;
+        try { addUser.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
+        addUser.focus();
+      }
+    }
+  }
+
+  function mrdOpenNavTab(focus) {
+    const vAdmin = document.getElementById('v-admin');
+    const navPanel = document.getElementById('tab-nav');
+    const navRoot = document.getElementById('mrd-nav-root');
+    if (!vAdmin || vAdmin.hidden || !navPanel || !navRoot) return;
+    mrdNavOpen = true;
+    mrdPendingFocus = focus || null;
+    vAdmin.querySelectorAll(':scope > div[id^="tab-"]').forEach((d) => { d.hidden = d !== navPanel; });
+    mrdSetNavHighlight(true);
+    const p = mountNavegadoresTab(navRoot, {});
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (!mrdNavOpen || !mrdPendingFocus) return;
+        const f = mrdPendingFocus;
+        mrdPendingFocus = null;
+        mrdApplyNavFocus(navRoot, f);
+      }).catch(() => {});
+    }
+  }
+
   function mrdEnsureTabbarButton() {
     const tb = document.getElementById('tabbar');
-    if (!tb) return;
-    const btns = Array.from(tb.querySelectorAll(':scope > button'));
-    const isAdminBar = mrdAdminVisible() && !tb.hidden
-      && btns.some((b) => b.getAttribute('data-tb') === 'over')
-      && btns.some((b) => b.getAttribute('data-tb') === 'mas');
-    const ours = tb.querySelector(':scope > button[data-mrd-tab="nav"]');
+    if (!tb || tb.hidden) return;
+    const isAdminBar = mrdAdminVisible() && Boolean(tb.querySelector('button[data-tab="acc"]'));
+    const existing = tb.querySelector('button[data-mrd-tab="nav"]');
     if (!isAdminBar) {
-      if (ours) ours.remove();
+      if (existing) existing.remove();
       tb.classList.remove('mrd-tb5');
       return;
     }
-    if (!ours) {
-      const mas = btns.find((b) => b.getAttribute('data-tb') === 'mas');
+    if (!existing) {
       const b = document.createElement('button');
       b.type = 'button';
       b.setAttribute('data-mrd-tab', 'nav');
       b.innerHTML = '<i>🌐</i><span>Navs</span>';
+      const mas = tb.querySelector('button[data-mas]');
       tb.insertBefore(b, mas || null);
     }
-    tb.classList.add('mrd-tb5');
-    mrdSyncTabbarActive();
-  }
-
-  function mrdSyncTabbarActive() {
-    const tb = document.getElementById('tabbar');
-    if (!tb) return;
-    const ours = tb.querySelector(':scope > button[data-mrd-tab="nav"]');
-    if (!ours) return;
-    if (mrdNavOpen && mrdAdminVisible()) {
-      tb.querySelectorAll(':scope > button').forEach((b) => b.classList.toggle('on', b === ours));
-      const p = document.getElementById('tab-nav');
-      if (p && p.hidden) p.hidden = false;
-    } else {
-      ours.classList.remove('on');
-    }
-  }
-
-  // ---------- 2. Botón "🌐 Plan Navegador" en tarjetas de Cuentas ----------
-  function mrdEnsureAccountButtons() {
-    const list = document.getElementById('acc-list');
-    if (!list) return;
-    list.querySelectorAll('.card.acc').forEach((card) => {
-      const acts = card.querySelector('.acts');
-      if (!acts || acts.querySelector('.mrd-acc-nav-btn')) return;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn ghost sm mrd-acc-nav-btn';
-      b.textContent = '🌐 Plan Navegador';
-      acts.appendChild(b);
-    });
+    tb.classList.toggle('mrd-tb5', tb.querySelectorAll('button').length >= 5);
+    updatePendingBadgesDom(mrdPendingPaymentsBadge);
+    maybeRefreshAdminBadge();
+    if (mrdNavOpen) mrdSetNavHighlight(true);
   }
 
   function mrdCardUsername(card) {
-    const du = card.getAttribute('data-u');
-    if (du) return du.trim();
-    const h = card.querySelector('.acc-h b');
-    return h ? h.textContent.replace(/^\s*👤\s*/, '').trim() : '';
+    const b = card.querySelector('.acc-h b');
+    if (!b) return '';
+    const clone = b.cloneNode(true);
+    clone.querySelectorAll('*').forEach((el) => el.remove());
+    return clone.textContent.trim().replace(/^@+/, '');
   }
 
-  // ---------- 3. Vista de planes para clientes ----------
+  function mrdEnsureAccountButtons() {
+    if (!mrdAdminVisible()) return;
+    const box = document.getElementById('acc-list');
+    if (!box) return;
+    box.querySelectorAll('.card.acc').forEach((card) => {
+      const row = card.querySelector('.acc-a');
+      if (!row || row.querySelector('.mrd-acc-nav-btn')) return;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ghost sm mrd-acc-nav-btn';
+      b.setAttribute('data-mrd-acc-nav', '1');
+      b.textContent = '🌐 Plan Navegador';
+      row.appendChild(b);
+    });
+  }
+
   let mrdClientSelectedPlan = '';
 
   function mrdPlanFromUrl() {
@@ -711,18 +1284,9 @@
     menu.insertBefore(b, anchor || null);
   }
 
-  function mrdIsExternalRenew(url) {
-    if (!url) return false;
-    try {
-      const u = new URL(url, window.location.href);
-      if (!/^https?:$/.test(u.protocol)) return false;
-      return !/(^|\.)ghostdr\.app$/i.test(u.hostname);
-    } catch { return false; }
-  }
-
   async function mrdFetchClientStatus() {
     const sess = mrdReadSession();
-    if (!sess || !sess.at) return { loggedIn: Boolean(sess), data: null };
+    if (!sess || !sess.at) return { loggedIn: Boolean(sess), at: '', data: null };
     try {
       const res = await fetch(getWorkerBase() + '/mrd/status', {
         method: 'POST',
@@ -730,63 +1294,58 @@
         body: JSON.stringify({ at: sess.at }),
       });
       const data = await res.json().catch(() => null);
-      return { loggedIn: true, data: data && data.ok ? data : null };
-    } catch { return { loggedIn: true, data: null }; }
+      return { loggedIn: true, at: sess.at, data: data && data.ok ? data : null };
+    } catch { return { loggedIn: true, at: sess.at, data: null }; }
   }
 
-  function mrdClientStatusHtml(st) {
+  function mrdClientStatusHtml(st, myPayments) {
+    let subHtml = '';
     if (!st.loggedIn) {
-      return '<div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Inicia sesión con tu cuenta de MacroRD para ver tu plan de navegador.</div></div>';
-    }
-    const d = st.data;
-    const isAdmin = Boolean(d && (d.role === 'admin' || d.plan === 'admin'));
-    if (!d || (!isAdmin && !d.subEnd)) {
-      return '<div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Aún no tienes un plan de navegador activo.</div></div>';
-    }
-    const now = Number(d.serverTime || Date.now());
-    const planName = isAdmin ? 'Administrador (ilimitado)' : ('Plan ' + ((PLANS[d.plan] && PLANS[d.plan].name) || d.plan || ''));
-    const stateTxt = (d.locked || d.blocked) ? 'Bloqueado' : (d.state === 'grace' ? 'En gracia (24h)' : 'Activo');
-    let venc = '—';
-    if (d.subEnd) {
-      const days = Math.ceil((Number(d.subEnd) - now) / 86400000);
-      venc = fmtDateShort(d.subEnd) + (days >= 0 ? (' · ' + days + ' día' + (days === 1 ? '' : 's')) : ' · vencido');
-    } else if (isAdmin) venc = 'Sin vencimiento';
-    const used = d.devicesCount != null ? d.devicesCount : (d.activeDevices || 0);
-    const pcs = used + ' / ' + (isAdmin ? '∞' : (d.maxDevices || 1)) + ' PCs';
-    return '<div class="mrd-cp-status"><h3>Tu suscripción</h3>'
-      + '<div class="mrd-cp-line"><span>Plan actual</span><b>' + esc(planName) + '</b></div>'
-      + '<div class="mrd-cp-line"><span>Estado</span><b>' + esc(stateTxt) + '</b></div>'
-      + '<div class="mrd-cp-line"><span>Vence</span><b>' + esc(venc) + '</b></div>'
-      + '<div class="mrd-cp-line"><span>PCs registradas</span><b>' + esc(pcs) + '</b></div>'
-      + '</div>';
-  }
-
-  function mrdRenderClientCta(modal, renewUrl) {
-    const box = modal.querySelector('.mrd-cp-cta-box');
-    if (!box) return;
-    const sel = PLANS[mrdClientSelectedPlan];
-    const label = sel ? ('Plan ' + sel.name) : 'un plan de MacroRD Browser';
-    if (mrdIsExternalRenew(renewUrl)) {
-      box.innerHTML = '<a class="mrd-cp-cta" href="' + esc(renewUrl) + '" target="_blank" rel="noopener noreferrer">💬 Contratar / Renovar' + esc(sel ? ' Plan ' + sel.name : '') + '</a>';
+      subHtml = '<div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Inicia sesión con tu cuenta de MacroRD para ver tu plan de navegador y enviar pagos.</div></div>';
     } else {
-      box.innerHTML = '<div class="mrd-cp-note">Para activar o renovar <b>' + esc(label) + '</b>, contacta a soporte / Warmi e indica el plan que quieres. Te lo activamos en tu cuenta al confirmar el pago.</div>';
+      const d = st.data;
+      const isAdmin = Boolean(d && (d.role === 'admin' || d.plan === 'admin'));
+      if (!d || (!isAdmin && !d.subEnd)) {
+        subHtml = '<div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Aún no tienes un plan de navegador activo.</div></div>';
+      } else {
+        const now = Number(d.serverTime || Date.now());
+        const planName = isAdmin ? 'Administrador (ilimitado)' : ('Plan ' + ((PLANS[d.plan] && PLANS[d.plan].name) || d.plan || ''));
+        const stateTxt = (d.locked || d.blocked) ? 'Bloqueado' : (d.state === 'grace' ? 'En gracia (24h)' : 'Activo');
+        let venc = '—';
+        if (d.subEnd) {
+          const days = Math.ceil((Number(d.subEnd) - now) / 86400000);
+          venc = fmtDateShort(d.subEnd) + (days >= 0 ? (' · ' + days + ' día' + (days === 1 ? '' : 's')) : ' · vencido');
+        } else if (isAdmin) venc = 'Sin vencimiento';
+        const used = d.devicesCount != null ? d.devicesCount : (d.activeDevices || 0);
+        const pcs = used + ' / ' + (isAdmin ? '∞' : (d.maxDevices || 1)) + ' PCs';
+        subHtml = '<div class="mrd-cp-status"><h3>Tu suscripción</h3>'
+          + '<div class="mrd-cp-line"><span>Plan actual</span><b>' + esc(planName) + '</b></div>'
+          + '<div class="mrd-cp-line"><span>Estado</span><b>' + esc(stateTxt) + '</b></div>'
+          + '<div class="mrd-cp-line"><span>Vence</span><b>' + esc(venc) + '</b></div>'
+          + '<div class="mrd-cp-line"><span>PCs registradas</span><b>' + esc(pcs) + '</b></div>'
+          + '</div>';
+      }
     }
-  }
 
-  function mrdRenderClientPlans(modal, selected) {
-    if (selected !== undefined) mrdClientSelectedPlan = PLANS[selected] ? selected : '';
-    const plansHtml = ['basico', 'pro', 'premium'].map((id) => {
-      const p = PLANS[id];
-      return '<div class="mrd-cp-plan' + (mrdClientSelectedPlan === id ? ' sel' : '') + '" data-mrd-plan="' + id + '" role="button" tabindex="0">'
-        + (id === 'pro' ? '<span class="mrd-cp-badge">Más popular</span>' : '')
-        + '<h3>Plan ' + esc(p.name) + '</h3>'
-        + '<div class="mrd-cp-n">' + p.max + ' navegadores</div>'
-        + '<div class="mrd-cp-price">$' + p.price + ' USD <small>/mes</small></div>'
-        + '</div>';
-    }).join('');
-    const body = modal.querySelector('.mrd-cp-plans');
-    if (body) body.innerHTML = plansHtml;
-    mrdRenderClientCta(modal, modal._mrdRenewUrl || '');
+    if (Array.isArray(myPayments) && myPayments.length > 0) {
+      const recent = myPayments.slice(0, 2);
+      const itemsHtml = recent.map((p) => {
+        const pill = p.status === 'approved'
+          ? '<span class="mrd-b-green">✅ Aprobado</span>'
+          : p.status === 'rejected'
+            ? '<span class="mrd-b-red">❌ Rechazado</span>'
+            : '<span class="mrd-b-amber">⏳ Pendiente</span>';
+        return '<div class="mrd-my-pay-item">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">'
+          + '<b>' + esc(p.planName || p.plan) + ' · ' + esc(p.bankName || p.bank) + '</b>' + pill
+          + '</div>'
+          + '<div style="font-size:12px;color:#7a6456;margin-top:3px">Ref: <b>' + esc(p.confirmationDisplay || p.confirmationNumber || 'Revisión manual') + '</b> · ' + esc(fmtDrDateTime(p.createdAt)) + '</div>'
+          + (p.status === 'rejected' && p.rejectReason ? '<div style="font-size:12px;color:#b42318;margin-top:2px">Motivo: ' + esc(p.rejectReason) + '</div>' : '')
+          + '</div>';
+      }).join('');
+      subHtml += '<div class="mrd-cp-status"><h3>Tus pagos recientes</h3>' + itemsHtml + '</div>';
+    }
+    return subHtml;
   }
 
   function mrdCloseClientPlanModal() {
@@ -795,34 +1354,318 @@
   }
 
   function mrdOpenClientPlanModal(selected) {
+    injectStylesOnce();
     mrdInjectExtraStyles();
     mrdCloseClientPlanModal();
     mrdClientSelectedPlan = PLANS[selected] ? selected : '';
+
+    const state = {
+      step: 'plans', // 'plans' | 'checkout' | 'submitted'
+      planId: mrdClientSelectedPlan,
+      bankId: '',
+      payCfg: { ...DEFAULT_PAY_CFG },
+      clientStatus: { loggedIn: Boolean(mrdReadSession()), at: (mrdReadSession() || {}).at || '', data: null },
+      myPayments: [],
+      receiptDataUrl: '',
+      clientReceiptHash: '',
+      ocrRunning: false,
+      ocrStatus: '', // '' | 'auto' | 'manual_review'
+      confirmationNumber: '',
+      submitting: false,
+      errorMsg: '',
+      submittedPayment: null,
+    };
+
     const modal = document.createElement('div');
     modal.id = 'mrd-client-plan-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
-    modal.innerHTML = '<div class="mrd-cp-card">'
-      + '<div class="mrd-cp-head"><h2>🌐 Planes MacroRD Browser</h2><button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button></div>'
-      + '<p class="mrd-cp-sub">Elige cuántos navegadores necesitas. Todos los planes incluyen el bot de MacroRD en cada perfil.</p>'
-      + '<div class="mrd-cp-status-box"><div class="mrd-cp-status"><h3>Tu suscripción</h3><div>Cargando…</div></div></div>'
-      + '<div class="mrd-cp-plans"></div>'
-      + '<div class="mrd-cp-cta-box"></div>'
-      + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>'
-      + '</div>';
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal || (e.target.closest && e.target.closest('[data-mrd-cp-close]'))) { mrdCloseClientPlanModal(); return; }
-      const pc = e.target.closest && e.target.closest('[data-mrd-plan]');
-      if (pc) mrdRenderClientPlans(modal, pc.getAttribute('data-mrd-plan'));
-    });
+    modal.innerHTML = '<div class="mrd-cp-card"></div>';
     document.body.appendChild(modal);
-    mrdRenderClientPlans(modal, mrdClientSelectedPlan);
-    mrdFetchClientStatus().then((st) => {
+
+    function render() {
       if (!modal.isConnected) return;
-      const sb = modal.querySelector('.mrd-cp-status-box');
-      if (sb) sb.innerHTML = mrdClientStatusHtml(st);
-      modal._mrdRenewUrl = (st.data && st.data.renewUrl) || '';
-      mrdRenderClientCta(modal, modal._mrdRenewUrl);
+      const card = modal.querySelector('.mrd-cp-card');
+      const rate = state.payCfg.usdToDopRate || DEFAULT_PAY_CFG.usdToDopRate;
+      const confirmTime = state.payCfg.confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText;
+
+      if (state.step === 'submitted' && state.submittedPayment) {
+        const sp = state.submittedPayment;
+        card.innerHTML = `
+          <div class="mrd-cp-head">
+            <h2>✅ ¡Comprobante recibido!</h2>
+            <button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>
+          </div>
+          <div class="mrd-time-banner">⏱ Tiempo estimado de confirmación: ${esc(confirmTime)}</div>
+          <div class="mrd-cp-status">
+            <h3>Resumen de tu pago</h3>
+            <div class="mrd-cp-line"><span>Plan</span><b>${esc(sp.planName)}</b></div>
+            <div class="mrd-cp-line"><span>Banco</span><b>${esc(sp.bankName)}</b></div>
+            <div class="mrd-cp-line"><span>Monto</span><b>$${sp.amountUsd} USD · RD$ ${esc(Number(sp.amountDop || 0).toLocaleString('es-DO'))}</b></div>
+            <div class="mrd-cp-line"><span>Nº Confirmación</span><b>${esc(sp.confirmationDisplay || sp.confirmationNumber || 'Revisión manual')}</b></div>
+            <div class="mrd-cp-line"><span>Estado</span><span class="mrd-b-amber">⏳ Pendiente de confirmación</span></div>
+          </div>
+          <p class="mrd-cp-sub">Apenas el administrador confirme tu transferencia, tu plan se activará automáticamente por 30 días.</p>
+          <button type="button" class="mrd-cp-cta" id="mrd-back-plans">Ver mis planes y estado</button>
+          <button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>
+        `;
+        card.querySelector('#mrd-back-plans').addEventListener('click', () => {
+          state.step = 'plans';
+          render();
+        });
+        return;
+      }
+
+      if (state.step === 'checkout') {
+        const plan = PLANS[state.planId] || PLANS.pro;
+        const dopStr = fmtDop(plan.price, rate);
+        const bank = state.bankId ? PAYMENT_BANKS[state.bankId] : null;
+        const canSubmit = Boolean(
+          state.bankId &&
+          state.receiptDataUrl &&
+          !state.ocrRunning &&
+          !state.submitting &&
+          state.clientStatus.at
+        );
+
+        let ocrHintHtml = '<span style="color:#7a6456">Se detectará automáticamente al subir el capture (no editable).</span>';
+        if (state.ocrRunning) {
+          ocrHintHtml = '<span class="mrd-b-amber">🔍 Leyendo comprobante automáticamente...</span>';
+        } else if (state.ocrStatus === 'auto') {
+          ocrHintHtml = '<span class="mrd-b-green">✓ Detectado automáticamente</span><span style="color:#7a6456">Campo bloqueado anti-fraude</span>';
+        } else if (state.ocrStatus === 'manual_review') {
+          ocrHintHtml = '<span class="mrd-b-amber">⚠️ Revisión manual requerida</span><span style="color:#7a6456">El admin verificará tu capture</span>';
+        }
+
+        const bankDetailsHtml = bank ? `
+          <div class="mrd-bank-info">
+            <div style="font-weight:800;font-size:15px;margin-bottom:6px">🏦 Datos de ${esc(bank.name)}</div>
+            <div class="mrd-bank-row">
+              <div><small>Tipo de cuenta</small><b>${esc(bank.accountType)}</b></div>
+            </div>
+            <div class="mrd-bank-row">
+              <div><small>Titular</small><b>${esc(bank.holder)}</b></div>
+            </div>
+            <div class="mrd-bank-row">
+              <div><small>Número de cuenta</small><b style="font-family:ui-monospace,monospace;font-size:15px">${esc(bank.accountNumber)}</b></div>
+              <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.accountNumber)}">Copiar</button>
+            </div>
+            ${bank.cedula ? `
+              <div class="mrd-bank-row">
+                <div><small>Cédula</small><b style="font-family:ui-monospace,monospace;font-size:15px">${esc(bank.cedula)}</b></div>
+                <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.cedula)}">Copiar</button>
+              </div>
+            ` : ''}
+          </div>
+        ` : '<div class="mrd-cp-note">👆 Selecciona <b>Banco BHD León</b> o <b>Banreservas</b> para ver el número de cuenta.</div>';
+
+        const uploadSectionHtml = bank ? `
+          <label class="mrd-upload-box" for="mrd-pay-file">
+            <div style="font-weight:800;font-size:14px;color:#b5620c">📸 ${state.receiptDataUrl ? 'Cambiar capture del comprobante' : 'Subir capture del comprobante'}</div>
+            <div style="font-size:12px;color:#7a6456;margin-top:3px">Sube la captura de tu transferencia desde la app del banco</div>
+            <input type="file" id="mrd-pay-file" accept="image/*">
+            ${state.receiptDataUrl ? '<img class="mrd-upload-preview" src="' + esc(state.receiptDataUrl) + '" alt="Comprobante">' : ''}
+          </label>
+
+          <div class="mrd-conf-field">
+            <label for="mrd-pay-conf">Número de confirmación (automático)</label>
+            <input type="text" id="mrd-pay-conf" readonly placeholder="Se llena solo al subir el capture..." value="${esc(state.ocrRunning ? 'Leyendo comprobante...' : state.confirmationNumber)}">
+            <div class="mrd-conf-hint">${ocrHintHtml}</div>
+          </div>
+
+          ${!state.clientStatus.at ? '<div class="mrd-msg err" style="margin-bottom:8px">Debes iniciar sesión con tu cuenta de MacroRD para enviar el pago.</div>' : ''}
+          ${state.errorMsg ? '<div class="mrd-msg err" style="margin-bottom:8px">' + esc(state.errorMsg) + '</div>' : ''}
+
+          <button type="button" class="mrd-cp-cta" id="mrd-pay-submit" ${canSubmit ? '' : 'disabled'}>
+            ${state.submitting ? 'Enviando comprobante...' : '✅ Enviar comprobante para confirmación'}
+          </button>
+        ` : '';
+
+        card.innerHTML = `
+          <div class="mrd-cp-head">
+            <button type="button" class="mrd-cp-back" id="mrd-checkout-back">← Cambiar plan</button>
+            <button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>
+          </div>
+          <h2 style="margin:6px 0 8px;font-size:19px">💳 Pago por transferencia</h2>
+          <div class="mrd-time-banner">⏱ Tiempo estimado de confirmación: ${esc(confirmTime)}</div>
+
+          <div class="mrd-cp-status">
+            <div class="mrd-cp-line"><span>Plan elegido</span><b>Plan ${esc(plan.name)} (${plan.max} nav.)</b></div>
+            <div class="mrd-cp-line"><span>Total en USD</span><b>$${plan.price} USD / mes</b></div>
+            <div class="mrd-cp-line"><span>Total en Pesos (RD$)</span><b style="color:#d9770f;font-size:16px">RD$ ${esc(dopStr)}</b></div>
+            <div style="font-size:11px;color:#7a6456;text-align:right;margin-top:2px">Tasa: RD$ ${esc(fmtRate(rate))} / USD</div>
+          </div>
+
+          <div style="font-size:13px;font-weight:800;margin:0 0 6px">1. Elige el banco para transferir:</div>
+          <div class="mrd-bank-grid">
+            <button type="button" class="mrd-bank-btn ${state.bankId === 'bhd' ? 'sel' : ''}" data-bank="bhd">
+              <b>🏦 BHD León</b>
+              <span>BHD Ahorro</span>
+            </button>
+            <button type="button" class="mrd-bank-btn ${state.bankId === 'banreservas' ? 'sel' : ''}" data-bank="banreservas">
+              <b>🏦 Banreservas</b>
+              <span>Cuenta de Ahorro</span>
+            </button>
+          </div>
+
+          ${bankDetailsHtml}
+          ${uploadSectionHtml}
+        `;
+
+        card.querySelector('#mrd-checkout-back').addEventListener('click', () => {
+          state.step = 'plans';
+          state.errorMsg = '';
+          render();
+        });
+        card.querySelectorAll('[data-bank]').forEach((b) => {
+          b.addEventListener('click', () => {
+            state.bankId = b.getAttribute('data-bank');
+            state.errorMsg = '';
+            render();
+          });
+        });
+        card.querySelectorAll('[data-copy]').forEach((b) => {
+          b.addEventListener('click', () => copyTextWithFeedback(b.getAttribute('data-copy'), b));
+        });
+
+        const fileInp = card.querySelector('#mrd-pay-file');
+        if (fileInp) {
+          fileInp.addEventListener('change', async (ev) => {
+            const file = ev.target.files && ev.target.files[0];
+            if (!file) return;
+            state.errorMsg = '';
+            state.ocrRunning = true;
+            state.ocrStatus = '';
+            state.confirmationNumber = '';
+            try {
+              const origBuf = await file.arrayBuffer();
+              state.clientReceiptHash = await sha256BufferHex(origBuf);
+              state.receiptDataUrl = await compressReceiptFile(file);
+              render();
+              const ocrRes = await runReceiptOcr(state.receiptDataUrl);
+              state.ocrRunning = false;
+              state.ocrStatus = ocrRes.ocrStatus;
+              state.confirmationNumber = ocrRes.confirmationNumber;
+              render();
+            } catch (err) {
+              state.ocrRunning = false;
+              state.errorMsg = err.message || 'No se pudo procesar la imagen.';
+              render();
+            }
+          });
+        }
+
+        const subBtn = card.querySelector('#mrd-pay-submit');
+        if (subBtn) {
+          subBtn.addEventListener('click', async () => {
+            if (!canSubmit) return;
+            state.submitting = true;
+            state.errorMsg = '';
+            render();
+            try {
+              const res = await fetch(getWorkerBase() + '/mrd/payment/submit', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  at: state.clientStatus.at,
+                  username: (state.clientStatus.data && state.clientStatus.data.username) || '',
+                  plan: state.planId,
+                  bank: state.bankId,
+                  receiptImage: state.receiptDataUrl,
+                  confirmationNumber: state.confirmationNumber,
+                  ocrStatus: state.ocrStatus || 'manual_review',
+                  clientReceiptHash: state.clientReceiptHash,
+                }),
+              });
+              const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
+              if (!res.ok || !data.ok) {
+                throw new Error(data.message || data.error || ('Error HTTP ' + res.status));
+              }
+              state.submitting = false;
+              state.submittedPayment = data.payment;
+              state.myPayments = [data.payment, ...state.myPayments];
+              state.step = 'submitted';
+              render();
+            } catch (err) {
+              state.submitting = false;
+              state.errorMsg = err.message || 'No se pudo enviar el pago.';
+              render();
+            }
+          });
+        }
+        return;
+      }
+
+      // Step 1: Plans selection
+      const plansHtml = ['basico', 'pro', 'premium'].map((id) => {
+        const p = PLANS[id];
+        const dopStr = fmtDop(p.price, rate);
+        return '<div class="mrd-cp-plan' + (state.planId === id ? ' sel' : '') + '" data-mrd-plan="' + id + '" role="button" tabindex="0">'
+          + (id === 'pro' ? '<span class="mrd-cp-badge">Más popular</span>' : '')
+          + '<h3>Plan ' + esc(p.name) + '</h3>'
+          + '<div class="mrd-cp-n">' + p.max + ' navegadores</div>'
+          + '<div class="mrd-cp-price">$' + p.price + ' USD <small>/mes</small></div>'
+          + '<div class="mrd-cp-dop">≈ RD$ ' + esc(dopStr) + '</div>'
+          + '</div>';
+      }).join('');
+
+      const selPlan = PLANS[state.planId];
+      const ctaLabel = selPlan
+        ? ('Confirmar Plan ' + selPlan.name + ' ($' + selPlan.price + ' USD · RD$ ' + fmtDop(selPlan.price, rate) + ') →')
+        : 'Selecciona un plan para continuar';
+
+      card.innerHTML = `
+        <div class="mrd-cp-head">
+          <h2>🌐 Planes MacroRD Browser</h2>
+          <button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>
+        </div>
+        <p class="mrd-cp-sub">Elige cuántos navegadores necesitas. Todos los planes incluyen el bot de MacroRD en cada perfil.</p>
+        <div class="mrd-cp-status-box">${mrdClientStatusHtml(state.clientStatus, state.myPayments)}</div>
+        <div class="mrd-cp-plans">${plansHtml}</div>
+        <button type="button" class="mrd-cp-cta" id="mrd-confirm-plan-btn" ${selPlan ? '' : 'disabled'}>${esc(ctaLabel)}</button>
+        <button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>
+      `;
+
+      card.querySelectorAll('[data-mrd-plan]').forEach((pc) => {
+        pc.addEventListener('click', () => {
+          state.planId = pc.getAttribute('data-mrd-plan');
+          mrdClientSelectedPlan = state.planId;
+          render();
+        });
+      });
+      const confirmBtn = card.querySelector('#mrd-confirm-plan-btn');
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', () => {
+          if (!PLANS[state.planId]) return;
+          state.step = 'checkout';
+          state.errorMsg = '';
+          render();
+        });
+      }
+    }
+
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal || (e.target.closest && e.target.closest('[data-mrd-cp-close]'))) {
+        mrdCloseClientPlanModal();
+      }
+    });
+
+    render();
+
+    // Load live payment config, client status, and client payment history in parallel
+    Promise.all([
+      fetchPaymentConfig(),
+      mrdFetchClientStatus(),
+    ]).then(async ([payCfg, st]) => {
+      if (!modal.isConnected) return;
+      state.payCfg = payCfg;
+      state.clientStatus = st;
+      if (st.data && Number(st.data.usdToDopRate) > 0) state.payCfg.usdToDopRate = Number(st.data.usdToDopRate);
+      if (st.data && st.data.confirmTimeText) state.payCfg.confirmTimeText = String(st.data.confirmTimeText);
+      if (st.at) {
+        state.myPayments = await fetchMyPayments(st.at);
+      }
+      render();
     }).catch(() => {});
   }
 
@@ -853,6 +1696,7 @@
     if (typeof document === 'undefined' || !document.body) return;
     if (document.body._mrdExtrasWired) return;
     document.body._mrdExtrasWired = true;
+    injectStylesOnce();
     mrdInjectExtraStyles();
     mrdSyncAll();
     try {
@@ -904,12 +1748,15 @@
     }, true);
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && document.getElementById('mrd-client-plan-modal')) mrdCloseClientPlanModal();
+      if (e.key === 'Escape') {
+        const lb = document.getElementById('mrd-receipt-lightbox');
+        if (lb) { lb.remove(); return; }
+        if (document.getElementById('mrd-client-plan-modal')) mrdCloseClientPlanModal();
+      }
     });
 
     mrdMaybeOpenPlanFromUrl(0);
   }
-
 
   function wireDomTab() {
     if (typeof document === 'undefined') return;
@@ -943,9 +1790,12 @@
 
   const api = {
     PLANS,
+    PAYMENT_BANKS,
     callMrdAdmin,
     syncBillApplyToBrowser,
     mountNavegadoresTab,
+    extractConfirmationFromText,
+    openClientPlanModal: mrdOpenClientPlanModal,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
