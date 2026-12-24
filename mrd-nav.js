@@ -279,21 +279,41 @@
     });
   }
 
-  async function runReceiptOcr(dataUrl) {
+  async function runReceiptOcr(dataUrl, at) {
+    // 1. Primary: server-side Workers AI Vision OCR (/mrd/payment/ocr — CSP-safe, fast on mobile)
+    if (at) {
+      try {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 22000) : 0;
+        const res = await fetch(getWorkerBase() + '/mrd/payment/ocr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ at, receiptImage: dataUrl }),
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (timer) clearTimeout(timer);
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok) {
+          if (data.ocrStatus === 'auto' && data.confirmationNumber) {
+            return { ocrStatus: 'auto', confirmationNumber: String(data.confirmationNumber) };
+          }
+          return { ocrStatus: 'manual_review', confirmationNumber: 'Revisión manual requerida' };
+        }
+      } catch {}
+    }
+    // 2. Fallback: client-side Tesseract if available (non-CSP contexts)
     try {
       const Tesseract = await loadTesseractLib();
       const ocrTask = Tesseract.recognize(dataUrl, 'eng');
-      const timeoutTask = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr_timeout')), 20000));
+      const timeoutTask = new Promise((_, rej) => setTimeout(() => rej(new Error('ocr_timeout')), 18000));
       const result = await Promise.race([ocrTask, timeoutTask]);
       const text = result && result.data && result.data.text ? result.data.text : '';
       const parsed = extractConfirmationFromText(text);
       if (parsed.found) {
         return { ocrStatus: 'auto', confirmationNumber: parsed.value };
       }
-      return { ocrStatus: 'manual_review', confirmationNumber: 'Revisión manual requerida' };
-    } catch {
-      return { ocrStatus: 'manual_review', confirmationNumber: 'Revisión manual requerida' };
-    }
+    } catch {}
+    return { ocrStatus: 'manual_review', confirmationNumber: 'Revisión manual requerida' };
   }
 
   // ---------- API calls ----------
@@ -1542,7 +1562,7 @@
               state.clientReceiptHash = await sha256BufferHex(origBuf);
               state.receiptDataUrl = await compressReceiptFile(file);
               render();
-              const ocrRes = await runReceiptOcr(state.receiptDataUrl);
+              const ocrRes = await runReceiptOcr(state.receiptDataUrl, state.clientStatus.at);
               state.ocrRunning = false;
               state.ocrStatus = ocrRes.ocrStatus;
               state.confirmationNumber = ocrRes.confirmationNumber;
