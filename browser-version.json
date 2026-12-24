@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "version": "2.6.3",
+  "installerUrl": "https://ghostdr.app/browser-releases/MacroRD-Browser-Setup-2.6.3.exe",
+  "sha256": "fc7426078a55b603bea1affa4b9e37e6749760140eb0b96e803c02dbca8a6701",
+  "sizeBytes": 92241049,
+  "releaseDate": "2026-12-24",
+  "notes": [
+    "Ventana automática de «Actualizar ahora / Más tarde» dentro de MacroRD Browser",
+    "Asignación automática de licencias de la cuenta al crear perfiles (y liberación al borrar)",
+    "Motor estable Chromium 148.0.7778.215 sin barra de advertencia y Google predeterminado"
+  ]
+}
