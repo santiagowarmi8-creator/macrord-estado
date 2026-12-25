@@ -1,15 +1,16 @@
 {
   "ok": true,
-  "version": "2.8.0",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.8.0/MacroRD-Browser-Setup-2.8.0.exe",
-  "sha256": "04f6940d4fd197915e4ec225c2de5c646a9222db32d9e8b04fac67ea7a4e841a",
-  "sizeBytes": 92442793,
+  "version": "2.9.0",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.9.0/MacroRD-Browser-Setup-2.9.0.exe",
+  "sha256": "a4e62bdca0bab36fc3343fe372a83691903cf7b05bf1c122d6e6c5182621f76b",
+  "sizeBytes": 92417230,
   "releaseDate": "2026-12-24",
   "notes": [
-    "Nube entre PCs (/mrd/sync/*): sincronización cifrada E2E con AES-256-GCM y frase de paso propia del usuario (salt aleatorio de 16 bytes por snapshot y safeStorage), badges de estado, Sincronizar ahora, auto-sync al cerrar perfil, resolución de conflictos 409 y Plan B offline",
-    "Equipos, Subcuentas, Roles y Transferencias (/mrd/teams/*): vista 👥 Mi Equipo con miembros, roles (Owner, Admin, Operador), perfiles compartidos (memberOf), transferencias entrantes con importación segura y bloqueo real de cookies, borrado y token local para Operador",
-    "Escenarios Visuales + Grabador CDP: vista ⚡ Escenarios con editor visual de 9 pasos, Grabador CDP sobre perfiles abiertos y ejecución multi-perfil con log en vivo y protección de Candado VIP",
-    "API Local CRUD completa (127.0.0.1): endpoints con Bearer obligatorio para Perfiles, Proxies y Escenarios + panel de documentación y copiar token/cURL en Configuración",
-    "Seguridad y estabilidad: 138/138 tests, auditoría de seguridad v2.8.0 con 0 hallazgos (LUZ VERDE) y actualización silenciosa sin pérdida de datos"
+    "Carpetas de Perfiles (Workspaces): crear, renombrar, color y eliminar carpetas, filtro con contadores reales, asignación individual/masiva y compartir carpeta completa en 👥 Mi Equipo",
+    "Plantillas de Perfil: guardar perfiles como plantilla (sin cookies ni sesiones), renombrar con modal propio y crear 1–50 perfiles respetando límites del plan y licencias MRL",
+    "Proxies Pro: verificación masiva con progreso, latencia (ms), País/Ciudad/ISP y estado (OK/Lento/Caído), más rotación de IP móvil (changeIpUrl) con botón 🔄 Rotar IP y protección anti-SSRF/DNS-rebinding",
+    "Escenarios Visuales v2: variables dinámicas por perfil ({{profileName}}, {{notes}}, {{proxyHost}}, {{folder}}) y Exportar / Importar escenarios en JSON",
+    "Salud del Sistema y Limpieza Segura de Caché: panel de estado y limpieza de caché de perfiles cerrados sin tocar Cookies, Local Storage ni sesiones",
+    "Banner de Anuncio Global conectado a ghostdr.app + 146/146 tests y auditoría de seguridad v2.9.0 con 0 hallazgos (LUZ VERDE)"
   ]
 }
