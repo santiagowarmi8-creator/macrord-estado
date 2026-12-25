@@ -808,6 +808,19 @@
       .mrd-modal-ta{width:100%;min-height:84px;padding:9px 10px;border-radius:10px;border:1px solid var(--line,#e6cfc0);font-size:13px;font-family:inherit;box-sizing:border-box}
       .mrd-bank-edit-card{border:1px solid var(--line,#f1dfd3);border-radius:12px;padding:10px 12px;background:#fffaf6;margin-top:10px}
       .mrd-bank-edit-card h4{margin:0 0 8px;font-size:14px;color:#2b1c12}
+      .mrd-stats-2col{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px}
+      .mrd-chart-wrap{width:100%;overflow-x:auto;padding:4px 0}
+      .mrd-chart-svg{width:100%;height:auto;display:block;max-width:100%}
+      .mrd-stat-mini-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line,#f1dfd3);border-radius:10px;background:#fffaf6;margin-bottom:6px;font-size:12.5px;flex-wrap:wrap}
+      .mrd-email-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+      .mrd-ef-btn{border:1px solid var(--line,#f1dfd3);background:#fff;color:#6e5645;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer}
+      .mrd-ef-btn.on{border-color:#F7A440;background:#fff6ec;color:#b5620c}
+      .mrd-etype{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap}
+      .mrd-etype-1d{background:#fff3d6;color:#9a5b00;border:1px solid #f7d794}
+      .mrd-etype-exp{background:#fde8e8;color:#b42318;border:1px solid #f4b4b4}
+      .mrd-etype-man{background:#e7f3ff;color:#175cd3;border:1px solid #b2ddff}
+      .mrd-email-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--line,#f1dfd3);border-radius:10px;background:#fff;margin-bottom:7px;flex-wrap:wrap}
+      .mrd-exp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--line,#f1dfd3);border-radius:10px;background:#fffaf6;margin-bottom:7px;flex-wrap:wrap}
     `;
     document.head.appendChild(style);
   }
@@ -1140,6 +1153,7 @@
       const rec = {
         uid,
         username: u.username || acc.u || uid,
+        email: u.email || acc.e || '',
         role: u.role || 'client',
         plan: u.plan || 'basico',
         subEnd: u.subEnd != null ? Number(u.subEnd) : null,
@@ -1177,6 +1191,7 @@
         <button type="button" class="mrd-subtab ${activeSubtab === 'coupons' ? 'on' : ''}" data-mrd-subtab="coupons">🎟️ Cupones</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'announcement' ? 'on' : ''}" data-mrd-subtab="announcement">📢 Anuncio</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'releases' ? 'on' : ''}" data-mrd-subtab="releases">📦 Versiones</button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'stats' ? 'on' : ''}" data-mrd-subtab="stats">📊 Estadísticas</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'audit' ? 'on' : ''}" data-mrd-subtab="audit">📋 Auditoría</button>
       </div>
     `;
@@ -1198,6 +1213,372 @@
       ...override,
     });
 
+
+    if (activeSubtab === 'stats') {
+      const monthNamesEs = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+      const refDate = new Date(nowMs);
+      const buckets = [];
+      const bucketMap = {};
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(refDate.getFullYear(), refDate.getMonth() - i, 1);
+        const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        const b = { ym, label: monthNamesEs[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2), usd: 0, dop: 0, count: 0 };
+        buckets.push(b);
+        bucketMap[ym] = b;
+      }
+
+      const bankStats = {
+        bhd: { id: 'bhd', label: 'BHD León', color: '#16a34a', usd: 0, dop: 0, count: 0 },
+        banreservas: { id: 'banreservas', label: 'Banreservas', color: '#0284c7', usd: 0, dop: 0, count: 0 },
+        other: { id: 'other', label: 'Otro', color: '#9ca3af', usd: 0, dop: 0, count: 0 },
+      };
+      const planStats = {
+        basico: { id: 'basico', label: 'Básico', color: '#3b82f6', usd: 0, dop: 0, count: 0 },
+        pro: { id: 'pro', label: 'Pro', color: '#F7A440', usd: 0, dop: 0, count: 0 },
+        premium: { id: 'premium', label: 'Premium', color: '#8b5cf6', usd: 0, dop: 0, count: 0 },
+      };
+
+      let total6mUsd = 0;
+      let total6mDop = 0;
+      let total6mCount = 0;
+      let couponsAppliedCount = 0;
+      const clientPayCounts = {};
+
+      for (const p of approvedPayments) {
+        if (!p) continue;
+        const usd = Number(p.amountUsd || 0);
+        const dop = Number(p.amountDop || 0);
+        const dt = new Date(p.reviewedAt || p.createdAt || p.createdAtMs || 0);
+        if (!isNaN(dt.getTime())) {
+          const ym = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
+          if (bucketMap[ym]) {
+            bucketMap[ym].usd += usd;
+            bucketMap[ym].dop += dop;
+            bucketMap[ym].count++;
+            total6mUsd += usd;
+            total6mDop += dop;
+            total6mCount++;
+          }
+        }
+        const bkRaw = String(p.bank || p.bankId || p.bankName || '').toLowerCase();
+        const bkKey = bkRaw.includes('bhd') ? 'bhd' : (bkRaw.includes('banreservas') || bkRaw.includes('reservas') ? 'banreservas' : 'other');
+        bankStats[bkKey].usd += usd;
+        bankStats[bkKey].dop += dop;
+        bankStats[bkKey].count++;
+
+        const plRaw = String(p.plan || p.planId || p.planName || '').toLowerCase();
+        const plKey = plRaw.includes('premium') ? 'premium' : (plRaw.includes('pro') ? 'pro' : 'basico');
+        planStats[plKey].usd += usd;
+        planStats[plKey].dop += dop;
+        planStats[plKey].count++;
+
+        if (p.couponCode) couponsAppliedCount++;
+        const cKey = String(p.uid || p.username || '').trim();
+        if (cKey) clientPayCounts[cKey] = (clientPayCounts[cKey] || 0) + 1;
+      }
+
+      total6mUsd = Math.round(total6mUsd * 100) / 100;
+      total6mDop = Math.round(total6mDop);
+
+      const payingClients = Object.keys(clientPayCounts).length;
+      const renewedClients = Object.values(clientPayCounts).filter((n) => n >= 2).length;
+      const renewalRate = payingClients > 0 ? Math.round((renewedClients / payingClients) * 100) : 0;
+
+      // Build 6-month revenue bar chart SVG
+      const maxMonthUsd = Math.max(10, ...buckets.map((b) => b.usd));
+      const svgW = 640, svgH = 220, padL = 48, padR = 16, padT = 26, padB = 38;
+      const chartW = svgW - padL - padR;
+      const chartH = svgH - padT - padB;
+      const slotW = chartW / buckets.length;
+      const barW = Math.min(54, slotW * 0.56);
+
+      const gridLinesSvg = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+        const y = Math.round((padT + chartH * (1 - f)) * 10) / 10;
+        const val = Math.round(maxMonthUsd * f);
+        return '<line x1="' + padL + '" y1="' + y + '" x2="' + (svgW - padR) + '" y2="' + y + '" stroke="#f1dfd3" stroke-dasharray="3,3" />'
+          + '<text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="10.5" fill="#7a6456">$' + val + '</text>';
+      }).join('');
+
+      const barsSvg = buckets.map((b, idx) => {
+        const cx = padL + slotW * idx + slotW / 2;
+        const x = Math.round((cx - barW / 2) * 10) / 10;
+        const h = b.usd > 0 ? Math.max(4, Math.round((b.usd / maxMonthUsd) * chartH * 10) / 10) : 2;
+        const y = Math.round((padT + chartH - h) * 10) / 10;
+        const usdTxt = '$' + (Math.round(b.usd * 100) / 100);
+        const dopTxt = 'RD$ ' + Math.round(b.dop).toLocaleString('es-DO');
+        const tip = b.label + ': ' + usdTxt + ' USD · ' + dopTxt + ' (' + b.count + ' pago' + (b.count === 1 ? '' : 's') + ')';
+        const isCur = idx === buckets.length - 1;
+        return '<g>'
+          + '<title>' + esc(tip) + '</title>'
+          + '<rect x="' + x + '" y="' + y + '" width="' + barW + '" height="' + h + '" rx="6" fill="' + (isCur ? '#e67e22' : '#F7A440') + '" opacity="' + (b.usd > 0 ? '0.95' : '0.35') + '" />'
+          + '<text x="' + cx + '" y="' + (y - 6) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#2b1c12">' + esc(usdTxt) + '</text>'
+          + '<text x="' + cx + '" y="' + (svgH - 18) + '" text-anchor="middle" font-size="11" font-weight="' + (isCur ? '800' : '600') + '" fill="#5c4637">' + esc(b.label) + '</text>'
+          + '<text x="' + cx + '" y="' + (svgH - 5) + '" text-anchor="middle" font-size="9.5" fill="#8b7364">' + b.count + 'p</text>'
+          + '</g>';
+      }).join('');
+
+      const monthlyChartSvg = '<svg class="mrd-chart-svg" viewBox="0 0 ' + svgW + ' ' + svgH + '" role="img" aria-label="Ingresos mensuales últimos 6 meses">'
+        + gridLinesSvg + barsSvg + '</svg>';
+
+      const renderBreakdownSvg = (items, ariaLabel) => {
+        const totalUsd = items.reduce((s, it) => s + it.usd, 0);
+        const totalCnt = items.reduce((s, it) => s + it.count, 0);
+        const visibleItems = items.filter((it) => it.id !== 'other' || it.count > 0);
+        const rowH = 38;
+        const hSvg = Math.max(44, visibleItems.length * rowH + 10);
+        const rowsSvg = visibleItems.map((it, idx) => {
+          const pct = totalUsd > 0 ? Math.round((it.usd / totalUsd) * 100) : (totalCnt > 0 ? Math.round((it.count / totalCnt) * 100) : 0);
+          const y = idx * rowH + 4;
+          const barMax = 290;
+          const bw = Math.max(pct > 0 ? 6 : 2, Math.round((pct / 100) * barMax));
+          const usdRounded = Math.round(it.usd * 100) / 100;
+          const dopRounded = Math.round(it.dop).toLocaleString('es-DO');
+          const tip = it.label + ': ' + pct + '% · ' + it.count + ' pagos · $' + usdRounded + ' USD · RD$ ' + dopRounded;
+          return '<g>'
+            + '<title>' + esc(tip) + '</title>'
+            + '<text x="2" y="' + (y + 12) + '" font-size="11.5" font-weight="700" fill="#2b1c12">' + esc(it.label) + ' (' + pct + '%)</text>'
+            + '<text x="292" y="' + (y + 12) + '" text-anchor="end" font-size="11" fill="#6e5645">$' + usdRounded + ' · RD$ ' + esc(dopRounded) + ' · ' + it.count + 'p</text>'
+            + '<rect x="2" y="' + (y + 18) + '" width="' + barMax + '" height="10" rx="5" fill="#f5ebe4" />'
+            + '<rect x="2" y="' + (y + 18) + '" width="' + bw + '" height="10" rx="5" fill="' + it.color + '" />'
+            + '</g>';
+        }).join('');
+        return '<svg class="mrd-chart-svg" viewBox="0 0 296 ' + hSvg + '" role="img" aria-label="' + esc(ariaLabel) + '">' + rowsSvg + '</svg>';
+      };
+
+      const bankChartSvg = renderBreakdownSvg([bankStats.bhd, bankStats.banreservas, bankStats.other], 'Ingresos por banco');
+      const planChartSvg = renderBreakdownSvg([planStats.basico, planStats.pro, planStats.premium], 'Ingresos por plan');
+
+      // Expiring soon (<= 7 days) + recently expired non-admin, non-disabled clients
+      const expiringSoon = records
+        .filter(({ rec }) => rec.role !== 'admin' && !rec.disabled && rec.subEnd != null)
+        .map(({ rec, st }) => ({ rec, st, daysLeft: Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) }))
+        .filter((x) => x.daysLeft <= 7)
+        .sort((a, b) => a.daysLeft - b.daysLeft);
+
+      const expiringHtml = expiringSoon.length
+        ? expiringSoon.map(({ rec, daysLeft }) => {
+            const pInfo = PLANS[rec.plan] || PLANS.basico;
+            const badge = daysLeft < 0
+              ? '<span class="mrd-b-red">Vencido hace ' + Math.abs(daysLeft) + 'd</span>'
+              : (daysLeft === 0
+                ? '<span class="mrd-b-red">Vence hoy</span>'
+                : '<span class="mrd-b-amber">Quedan ' + daysLeft + 'd</span>');
+            return '<div class="mrd-exp-row" data-exp-uid="' + esc(rec.uid) + '">'
+              + '<div style="min-width:180px">'
+              + '<div><strong>' + esc(rec.username) + '</strong> ' + badge + '</div>'
+              + '<div style="font-size:12px;color:#7a6456">' + esc(pInfo.name) + ' · Vence: ' + esc(fmtDateShort(rec.subEnd)) + (rec.email ? ' · ' + esc(rec.email) : '') + '</div>'
+              + '</div>'
+              + '<button type="button" class="btn ghost sm mrd-stats-send-reminder" data-uid="' + esc(rec.uid) + '" data-email="' + esc(rec.email || '') + '">📧 Recordatorio</button>'
+              + '</div>';
+          }).join('')
+        : '<p class="hint">¡Excelente! No hay clientes próximos a vencer en los próximos 7 días.</p>';
+
+      containerEl.innerHTML = `
+        ${subtabsHtml}
+        ${pendingBannerHtml}
+        <div id="mrd-latest-banner"></div>
+
+        <div class="mrd-kpi-row">
+          <div class="mrd-kpi">
+            <b>$${total6mUsd}</b>
+            <span>Ingresos 6 meses (RD$ ${total6mDop.toLocaleString('es-DO')})</span>
+          </div>
+          <div class="mrd-kpi">
+            <b>$${realMonthRev.usd}</b>
+            <span>Este mes (${realMonthRev.count} pagos · RD$ ${realMonthRev.dop.toLocaleString('es-DO')})</span>
+          </div>
+          <div class="mrd-kpi">
+            <b>${renewalRate}%</b>
+            <span>Tasa de renovación (${renewedClients}/${payingClients} clientes ≥2 pagos)</span>
+          </div>
+          <div class="mrd-kpi">
+            <b>${couponsAppliedCount}</b>
+            <span>Pagos con cupón aplicado</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <h3 style="margin:0">📈 Ingresos mensuales (últimos 6 meses)</h3>
+            <span style="font-size:12px;color:#7a6456">Basado en ${total6mCount} pagos aprobados</span>
+          </div>
+          <div class="mrd-chart-wrap" id="mrd-stats-monthly-chart">${monthlyChartSvg}</div>
+        </div>
+
+        <div class="mrd-stats-2col">
+          <div class="card" style="margin:0">
+            <h3 style="margin-top:0">🏦 Desglose por Banco</h3>
+            <div class="mrd-chart-wrap" id="mrd-stats-bank-chart">${bankChartSvg}</div>
+          </div>
+          <div class="card" style="margin:0">
+            <h3 style="margin-top:0">💎 Desglose por Plan</h3>
+            <div class="mrd-chart-wrap" id="mrd-stats-plan-chart">${planChartSvg}</div>
+          </div>
+        </div>
+
+        <div class="mrd-stats-2col">
+          <div class="card" style="margin:0">
+            <h3 style="margin-top:0">⏳ Próximos a vencer (≤ 7 días) (${expiringSoon.length})</h3>
+            <p id="mrd-stats-rem-msg" class="mrd-msg"></p>
+            <div id="mrd-stats-expiring-list">${expiringHtml}</div>
+          </div>
+          <div class="card" style="margin:0">
+            <h3 style="margin-top:0">🎟️ Resumen de Cupones</h3>
+            <div id="mrd-stats-coupons-box"><p class="hint">Cargando cupones…</p></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <h3 style="margin:0">📧 Correos de vencimiento enviados</h3>
+            <button type="button" id="mrd-email-hist-refresh" class="btn ghost sm">Actualizar</button>
+          </div>
+          <div class="mrd-email-filters">
+            <button type="button" class="mrd-ef-btn on" data-ef="all">Todos</button>
+            <button type="button" class="mrd-ef-btn" data-ef="auto_1d">⏰ 1 día antes</button>
+            <button type="button" class="mrd-ef-btn" data-ef="auto_expired">🚨 Vencido</button>
+            <button type="button" class="mrd-ef-btn" data-ef="manual">📧 Manual</button>
+            <input id="mrd-email-hist-search" type="search" placeholder="Buscar cliente o correo…" style="padding:5px 10px;border-radius:10px;border:1px solid var(--line,#f1dfd3);font-size:12.5px;min-width:180px">
+          </div>
+          <div id="mrd-email-hist-list"><p class="hint">Cargando historial de correos…</p></div>
+        </div>
+      `;
+
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      const jumpBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+      if (jumpBtn) jumpBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+      mrdFillLatestBanner(containerEl);
+
+      // Load Coupons summary
+      const loadCouponsSummary = async () => {
+        const box = containerEl.querySelector('#mrd-stats-coupons-box');
+        if (!box) return;
+        try {
+          const res = await callMrdAdminRest(authOpt, 'GET', '/mrd/coupons', 'coupons_list', {});
+          const list = Array.isArray(res.coupons) ? res.coupons : [];
+          const activeCnt = list.filter((c) => c && c.enabled).length;
+          const totalUses = list.reduce((s, c) => s + Number((c && c.usedCount) || 0), 0);
+          const top = list.slice().sort((a, b) => Number(b.usedCount || 0) - Number(a.usedCount || 0)).slice(0, 5);
+          if (!list.length) {
+            box.innerHTML = '<p class="hint">No hay cupones creados todavía.</p>';
+            return;
+          }
+          box.innerHTML = '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:13px">'
+            + '<span>Activos: <b>' + activeCnt + '</b> / ' + list.length + '</span>'
+            + '<span>Usos acumulados: <b>' + totalUses + '</b></span>'
+            + '</div>'
+            + top.map((c) => {
+              const lbl = c.type === 'percent' ? (c.value + '% desc.') : ('+' + c.value + ' días');
+              const pill = c.enabled ? '<span class="mrd-b-green">Activo</span>' : '<span class="mrd-b-red">Inactivo</span>';
+              return '<div class="mrd-stat-mini-row">'
+                + '<span><strong style="font-family:ui-monospace,monospace">' + esc(c.code) + '</strong> · ' + esc(lbl) + '</span>'
+                + '<span><b>' + Number(c.usedCount || 0) + '</b> uso' + (Number(c.usedCount || 0) === 1 ? '' : 's') + ' ' + pill + '</span>'
+                + '</div>';
+            }).join('');
+        } catch (err) {
+          box.innerHTML = '<p class="mrd-msg err">' + esc(err.message) + '</p>';
+        }
+      };
+
+      // Load Email History
+      let emailCache = [];
+      let activeEmailFilter = 'all';
+      const renderEmailHistory = () => {
+        const listEl = containerEl.querySelector('#mrd-email-hist-list');
+        if (!listEl) return;
+        const q = String((containerEl.querySelector('#mrd-email-hist-search') || {}).value || '').trim().toLowerCase();
+        const filtered = emailCache.filter((e) => {
+          if (activeEmailFilter !== 'all' && e.type !== activeEmailFilter) return false;
+          if (q) {
+            const hay = ((e.user || '') + ' ' + (e.email || '') + ' ' + (e.uid || '') + ' ' + (e.subject || '')).toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (!filtered.length) {
+          listEl.innerHTML = '<p class="hint">No hay correos registrados con este filtro.</p>';
+          return;
+        }
+        listEl.innerHTML = filtered.slice(0, 100).map((e) => {
+          const typeBadge = e.type === 'auto_1d'
+            ? '<span class="mrd-etype mrd-etype-1d">⏰ 1 día antes</span>'
+            : (e.type === 'auto_expired'
+              ? '<span class="mrd-etype mrd-etype-exp">🚨 Vencido</span>'
+              : '<span class="mrd-etype mrd-etype-man">📧 Manual</span>');
+          const planLbl = e.plan ? ((PLANS[e.plan] && PLANS[e.plan].name) || e.plan) : '';
+          return '<div class="mrd-email-row">'
+            + '<div style="min-width:200px">'
+            + '<div><strong>' + esc(e.user || e.uid || 'Cliente') + '</strong> ' + typeBadge + '</div>'
+            + '<div style="font-size:12px;color:#5c4637">' + esc(e.email || '—') + (planLbl ? ' · Plan ' + esc(planLbl) : '') + (e.daysLeft != null ? ' · ' + (e.daysLeft < 0 ? 'Vencido hace ' + Math.abs(e.daysLeft) + 'd' : e.daysLeft + 'd rest.') : '') + '</div>'
+            + (e.subject ? '<div style="font-size:11.5px;color:#8b7364">' + esc(e.subject) + '</div>' : '')
+            + '</div>'
+            + '<div style="font-size:11.5px;color:#7a6456;white-space:nowrap">' + esc(fmtDrDateTime(e.ts)) + '</div>'
+            + '</div>';
+        }).join('');
+      };
+
+      const loadEmailHistory = async () => {
+        const listEl = containerEl.querySelector('#mrd-email-hist-list');
+        if (listEl) listEl.innerHTML = '<p class="hint">Cargando historial de correos…</p>';
+        try {
+          const res = await callMrdAdmin(authOpt, { op: 'email_history' });
+          emailCache = Array.isArray(res.emails) ? res.emails : [];
+          renderEmailHistory();
+        } catch (err) {
+          if (listEl) listEl.innerHTML = '<p class="mrd-msg err">No se pudo cargar el historial: ' + esc(err.message) + '</p>';
+        }
+      };
+
+      containerEl.querySelectorAll('.mrd-ef-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeEmailFilter = btn.getAttribute('data-ef') || 'all';
+          containerEl.querySelectorAll('.mrd-ef-btn').forEach((b) => b.classList.toggle('on', b === btn));
+          renderEmailHistory();
+        });
+      });
+      const searchEl = containerEl.querySelector('#mrd-email-hist-search');
+      if (searchEl) searchEl.addEventListener('input', renderEmailHistory);
+      const refBtn = containerEl.querySelector('#mrd-email-hist-refresh');
+      if (refBtn) refBtn.addEventListener('click', loadEmailHistory);
+
+      // Direct reminder buttons in Expiring Soon list
+      containerEl.querySelectorAll('.mrd-stats-send-reminder').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const uid = btn.dataset.uid;
+          const rec = users[uid] || {};
+          const email = btn.dataset.email || rec.email || '';
+          const ok = await mrdConfirmDialog({
+            title: 'Enviar recordatorio por correo',
+            text: '¿Enviar correo de recordatorio de vencimiento a ' + (rec.username || uid) + (email ? (' (' + email + ')') : '') + '?',
+            okLabel: '📧 Enviar ahora',
+          });
+          if (!ok) return;
+          btn.disabled = true;
+          const msgEl = containerEl.querySelector('#mrd-stats-rem-msg');
+          try {
+            const res = await callMrdAdmin(authOpt, { op: 'send_expiry_reminder', uid, email });
+            if (msgEl) {
+              msgEl.textContent = '📧 Recordatorio enviado a ' + (res.to || res.maskedTo || email);
+              msgEl.className = 'mrd-msg ok';
+            }
+            loadEmailHistory();
+          } catch (err) {
+            if (msgEl) {
+              msgEl.textContent = 'Error al enviar recordatorio: ' + err.message;
+              msgEl.className = 'mrd-msg err';
+            }
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      loadCouponsSummary();
+      loadEmailHistory();
+      return;
+    }
 
     if (activeSubtab === 'coupons') {
       containerEl.innerHTML = `
