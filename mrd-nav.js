@@ -533,6 +533,61 @@
     return data;
   }
 
+  let mrdAdminTelemetryTimer = null;
+  let mrdClientTelemetryTimer = null;
+  function clearAdminTelemetryTimer() {
+    if (mrdAdminTelemetryTimer) { clearInterval(mrdAdminTelemetryTimer); mrdAdminTelemetryTimer = null; }
+  }
+  function clearClientTelemetryTimer() {
+    if (mrdClientTelemetryTimer) { clearInterval(mrdClientTelemetryTimer); mrdClientTelemetryTimer = null; }
+  }
+
+  async function fetchMyTelemetry(at) {
+    if (!at) throw new Error('Inicia sesión para ver tus perfiles en vivo.');
+    const res = await fetch(getWorkerBase() + '/mrd/telemetry/me?at=' + encodeURIComponent(at), {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + at },
+    });
+    const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
+    if (!res.ok || !data.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function mrdTelStatusBadgeHtml(p) {
+    if (!p) return '<span class="mrd-b-gray">⚪ Cerrado</span>';
+    if (p.stale) return '<span class="mrd-b-amber">⚪ Sin señal</span>';
+    if (p.status === 'open') return '<span class="mrd-b-green">🟢 Abierto</span>';
+    return '<span class="mrd-b-gray">⚪ Cerrado</span>';
+  }
+
+  function mrdTelBotBadgeHtml(p) {
+    if (!p || p.stale) return '<span class="mrd-b-gray">—</span>';
+    const st = String(p.botState || 'none').toLowerCase();
+    let badge = '<span class="mrd-b-gray">—</span>';
+    if (st === 'uploading') badge = '<span class="mrd-b-amber">🚀 Subiendo</span>';
+    else if (st === 'running' || st === 'active') badge = '<span class="mrd-b-green">🤖 Activo</span>';
+    else if (st === 'idle') badge = '<span class="mrd-b-gray">⏸️ En espera</span>';
+    const act = p.botActivity ? '<div style="font-size:11px;color:#7a6456;margin-top:2px">' + esc(p.botActivity) + '</div>' : '';
+    return badge + act;
+  }
+
+  function mrdTelMatches(p, filterKey, qRaw) {
+    if (!p) return false;
+    const isStale = Boolean(p.stale);
+    const isOpen = !isStale && p.status === 'open';
+    const bSt = String(p.botState || 'none').toLowerCase();
+    if (filterKey === 'open' && !isOpen) return false;
+    if (filterKey === 'closed' && isOpen) return false;
+    if (filterKey === 'uploading' && (isStale || bSt !== 'uploading')) return false;
+    if (filterKey === 'running' && (isStale || (bSt !== 'running' && bSt !== 'active'))) return false;
+    const q = String(qRaw || '').trim().toLowerCase();
+    if (!q) return true;
+    const hay = [
+      p.name, p.folder, p.deviceName, p.botLicense, p.proxyHost, p.botActivity, p.botType, p.user, p.email, p.uid,
+    ].map((x) => String(x || '').toLowerCase()).join(' ');
+    return hay.includes(q);
+  }
+
   async function callTeamsApi(at, subPath, payload) {
     if (!at) throw new Error('Sesión requerida.');
     const res = await fetch(getWorkerBase() + '/mrd/teams/' + subPath, {
@@ -1109,6 +1164,7 @@
 
   async function mountNavegadoresTab(containerEl, opts = {}) {
     if (!containerEl) return;
+    clearAdminTelemetryTimer();
     injectStylesOnce();
     const authOpt = { adminToken: opts.adminToken || '', adminSecret: opts.adminSecret || '' };
     const accountsMap = opts.accountsMap || {};
@@ -1191,6 +1247,7 @@
         <button type="button" class="mrd-subtab ${activeSubtab === 'coupons' ? 'on' : ''}" data-mrd-subtab="coupons">🎟️ Cupones</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'announcement' ? 'on' : ''}" data-mrd-subtab="announcement">📢 Anuncio</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'releases' ? 'on' : ''}" data-mrd-subtab="releases">📦 Versiones</button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'telemetry' ? 'on' : ''}" data-mrd-subtab="telemetry">🖥️ Perfiles en Vivo</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'stats' ? 'on' : ''}" data-mrd-subtab="stats">📊 Estadísticas</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'audit' ? 'on' : ''}" data-mrd-subtab="audit">📋 Auditoría</button>
       </div>
@@ -1213,6 +1270,191 @@
       ...override,
     });
 
+
+    if (activeSubtab === 'telemetry') {
+      containerEl.innerHTML = `
+        <div class="mrd-nav-wrap" id="mrd-admin-telemetry-root">
+          <div class="card">
+            <h3>🌐 Navegadores MacroRD · Perfiles en Vivo</h3>
+            ${subtabsHtml}
+            ${pendingBannerHtml}
+            <p class="hint" style="margin:10px 0">Cargando telemetría en tiempo real de todos los clientes...</p>
+          </div>
+        </div>
+      `;
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      const jumpBtn0 = containerEl.querySelector('#mrd-jump-pending-pays');
+      if (jumpBtn0) jumpBtn0.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+
+      const telState = {
+        clientUid: 'all',
+        filter: 'all',
+        search: '',
+        data: null,
+        err: '',
+        loading: false,
+      };
+
+      const renderAdminTelemetry = () => {
+        if (!containerEl.isConnected) { clearAdminTelemetryTimer(); return; }
+        const d = telState.data || { summary: {}, clients: [], profiles: [] };
+        const sum = d.summary || {};
+        const clientsList = Array.isArray(d.clients) ? d.clients : [];
+        const allProfs = Array.isArray(d.profiles) ? d.profiles : [];
+
+        const scopedProfs = telState.clientUid === 'all'
+          ? allProfs
+          : allProfs.filter((p) => p && String(p.uid) === String(telState.clientUid));
+        const filteredProfs = scopedProfs.filter((p) => mrdTelMatches(p, telState.filter, telState.search));
+
+        const clientOptionsHtml = '<option value="all">Todos los clientes (' + clientsList.length + ')</option>'
+          + clientsList.map((c) => {
+            const label = (c.user || c.uid) + ' (' + (c.open || 0) + '/' + (c.total || 0) + ' abiertos)';
+            return '<option value="' + esc(c.uid) + '"' + (telState.clientUid === c.uid ? ' selected' : '') + '>' + esc(label) + '</option>';
+          }).join('');
+
+        const filterPills = [
+          { id: 'all', label: 'Todos (' + scopedProfs.length + ')' },
+          { id: 'open', label: '🟢 Abiertos (' + scopedProfs.filter((p) => !p.stale && p.status === 'open').length + ')' },
+          { id: 'closed', label: '⚪ Cerrados (' + scopedProfs.filter((p) => p.stale || p.status !== 'open').length + ')' },
+          { id: 'uploading', label: '🚀 Subiendo (' + scopedProfs.filter((p) => !p.stale && p.botState === 'uploading').length + ')' },
+          { id: 'running', label: '🤖 Bot Activo (' + scopedProfs.filter((p) => !p.stale && (p.botState === 'running' || p.botState === 'active')).length + ')' },
+        ].map((f) => '<button type="button" class="mrd-filter-pill ' + (telState.filter === f.id ? 'on' : '') + '" data-adm-tel-f="' + f.id + '">' + esc(f.label) + '</button>').join('');
+
+        const rowsHtml = filteredProfs.length === 0
+          ? '<tr><td colspan="9" style="text-align:center;color:#7a6456;padding:18px">' + (allProfs.length === 0 ? 'Aún no hay heartbeats de perfiles recibidos desde MacroRD Browser.' : 'No hay perfiles que coincidan con el filtro.') + '</td></tr>'
+          : filteredProfs.map((p) => {
+            const staleTag = p.stale ? ' <span class="mrd-b-amber" style="font-size:10px">⚠️ Sin señal</span>' : '';
+            return '<tr>'
+              + '<td><b>' + esc(p.user || p.uid || '—') + '</b>' + (p.email ? '<div style="font-size:11px;color:#7a6456">' + esc(p.email) + '</div>' : '') + '</td>'
+              + '<td><b>' + esc(p.name || p.id || '—') + '</b></td>'
+              + '<td>' + esc(p.folder || '—') + '</td>'
+              + '<td>' + esc(p.deviceName || p.deviceId || '—') + staleTag + (p.appVersion ? '<div style="font-size:11px;color:#7a6456">v' + esc(p.appVersion) + '</div>' : '') + '</td>'
+              + '<td>' + mrdTelStatusBadgeHtml(p) + '</td>'
+              + '<td>' + mrdTelBotBadgeHtml(p) + '</td>'
+              + '<td style="font-family:ui-monospace,monospace;font-size:12px">' + esc(p.botLicense || '—') + '</td>'
+              + '<td style="font-family:ui-monospace,monospace;font-size:12px">' + esc(p.proxyHost || '—') + '</td>'
+              + '<td style="font-size:12px;white-space:nowrap">' + esc(fmtDrDateTime(p.updatedAt)) + '</td>'
+              + '</tr>';
+          }).join('');
+
+        containerEl.innerHTML = `
+          <div class="mrd-nav-wrap" id="mrd-admin-telemetry-root">
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <h3 style="margin:0">🌐 Navegadores MacroRD · 🖥️ Perfiles en Vivo</h3>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span style="font-size:11px;color:#7a6456">⏱ Auto-refresco 20s</span>
+                  <button type="button" class="btn ghost sm" id="mrd-adm-tel-refresh" ${telState.loading ? 'disabled' : ''}>${telState.loading ? 'Actualizando...' : '🔄 Actualizar'}</button>
+                </div>
+              </div>
+              ${subtabsHtml}
+              ${pendingBannerHtml}
+              ${telState.err ? '<p class="mrd-msg err">' + esc(telState.err) + '</p>' : ''}
+
+              <div class="mrd-kpis" style="margin-top:10px">
+                <div class="mrd-kpi"><small>Clientes activos</small><b>${Number(sum.clientsTotal || 0)}</b></div>
+                <div class="mrd-kpi"><small>PCs en línea</small><b>${Number(sum.devicesOnline || 0)}/${Number(sum.devicesTotal || 0)}</b></div>
+                <div class="mrd-kpi"><small>Perfiles creados</small><b>${Number(sum.total || 0)}</b></div>
+                <div class="mrd-kpi"><small>🟢 Abiertos</small><b style="color:#16a34a">${Number(sum.open || 0)}</b></div>
+                <div class="mrd-kpi"><small>⚪ Cerrados</small><b>${Number(sum.closed || 0)}</b></div>
+                <div class="mrd-kpi"><small>🚀 Bot Subiendo</small><b style="color:#d97706">${Number(sum.botUploading || 0)}</b></div>
+                <div class="mrd-kpi"><small>🤖 Bot Activo</small><b style="color:#0284c7">${Number(sum.botRunning || 0)}</b></div>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 8px">
+                <select id="mrd-adm-tel-client" style="padding:8px 10px;border-radius:10px;border:1.5px solid #edd9c8;background:#fff;font-weight:700;font-size:13px">${clientOptionsHtml}</select>
+                <input type="search" id="mrd-adm-tel-search" value="${esc(telState.search)}" placeholder="Buscar perfil, carpeta, PC, licencia, proxy..." style="flex:1;min-width:200px;padding:8px 12px;border-radius:10px;border:1.5px solid #edd9c8;font-size:13px">
+              </div>
+
+              <div class="mrd-filter-pills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${filterPills}</div>
+
+              <div style="overflow-x:auto">
+                <table class="mrd-tbl" style="width:100%;border-collapse:collapse;font-size:13px">
+                  <thead>
+                    <tr>
+                      <th>Cliente</th>
+                      <th>Perfil</th>
+                      <th>Carpeta</th>
+                      <th>PC</th>
+                      <th>Estado</th>
+                      <th>Bot / Actividad</th>
+                      <th>Licencia MRL</th>
+                      <th>Proxy</th>
+                      <th>Última act. (RD)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mrd-adm-tel-tbody">${rowsHtml}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        `;
+
+        containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+          b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+        });
+        const jumpBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+        if (jumpBtn) jumpBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+
+        const refBtn = containerEl.querySelector('#mrd-adm-tel-refresh');
+        if (refBtn) refBtn.addEventListener('click', () => fetchAdminTelemetry());
+
+        const selEl = containerEl.querySelector('#mrd-adm-tel-client');
+        if (selEl) selEl.addEventListener('change', () => {
+          telState.clientUid = selEl.value || 'all';
+          renderAdminTelemetry();
+        });
+
+        const searchEl = containerEl.querySelector('#mrd-adm-tel-search');
+        if (searchEl) searchEl.addEventListener('input', () => {
+          const pos = searchEl.selectionStart;
+          telState.search = searchEl.value || '';
+          renderAdminTelemetry();
+          const nextSearch = containerEl.querySelector('#mrd-adm-tel-search');
+          if (nextSearch) {
+            nextSearch.focus();
+            try { if (pos != null) nextSearch.setSelectionRange(pos, pos); } catch {}
+          }
+        });
+
+        containerEl.querySelectorAll('[data-adm-tel-f]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            telState.filter = btn.getAttribute('data-adm-tel-f') || 'all';
+            renderAdminTelemetry();
+          });
+        });
+      };
+
+      const fetchAdminTelemetry = async () => {
+        if (!containerEl.isConnected) { clearAdminTelemetryTimer(); return; }
+        telState.loading = true;
+        telState.err = '';
+        try {
+          telState.data = await callMrdAdmin(authOpt, { op: 'telemetry_list' });
+        } catch (err) {
+          telState.err = 'No se pudo cargar la telemetría: ' + (err.message || err);
+        } finally {
+          telState.loading = false;
+          if (containerEl.isConnected && containerEl.querySelector('#mrd-admin-telemetry-root')) {
+            renderAdminTelemetry();
+          }
+        }
+      };
+
+      await fetchAdminTelemetry();
+      clearAdminTelemetryTimer();
+      mrdAdminTelemetryTimer = setInterval(() => {
+        if (!containerEl.isConnected || !containerEl.querySelector('#mrd-admin-telemetry-root')) {
+          clearAdminTelemetryTimer();
+          return;
+        }
+        fetchAdminTelemetry();
+      }, 20000);
+      return;
+    }
 
     if (activeSubtab === 'stats') {
       const monthNamesEs = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -3306,6 +3548,7 @@
   function mrdClientSubtabsHtml(active) {
     return '<div class="mrd-csubtabs" role="tablist">'
       + '<button type="button" class="mrd-csubtab ' + (active === 'home' ? 'on' : '') + '" data-mrd-csub="home">🌐 Mi Plan</button>'
+      + '<button type="button" class="mrd-csubtab ' + (active === 'profiles' ? 'on' : '') + '" data-mrd-csub="profiles">🖥️ Mis Perfiles</button>'
       + '<button type="button" class="mrd-csubtab ' + (active === 'team' ? 'on' : '') + '" data-mrd-csub="team">👥 Mi Equipo</button>'
       + '<button type="button" class="mrd-csubtab ' + (active === 'plans' ? 'on' : '') + '" data-mrd-csub="plans">💳 Renovar / Plan</button>'
       + '</div>';
@@ -3506,7 +3749,87 @@
       + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
   }
 
+  function mrdClientProfilesHtml(state) {
+    const head = '<div class="mrd-cp-head">'
+      + '<h2>🖥️ Mis Perfiles en Vivo</h2>'
+      + '<button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>'
+      + '</div>'
+      + mrdClientSubtabsHtml('profiles')
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">'
+      + '<p class="mrd-cp-sub" style="margin:0">Estado en tiempo real de tus perfiles y bots (auto-actualiza cada 20s).</p>'
+      + '<button type="button" class="btn ghost sm" id="mrd-tel-refresh"' + (state.telLoading ? ' disabled' : '') + '>' + (state.telLoading ? 'Actualizando...' : '🔄 Actualizar') + '</button>'
+      + '</div>';
+
+    if (!state.clientStatus.at) {
+      return head + '<div class="mrd-cp-note">Inicia sesión con tu cuenta para ver tus perfiles en vivo.</div>'
+        + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>';
+    }
+    if (state.telLoading && !state.telLoaded) {
+      return head + '<div class="mrd-cp-note">Cargando perfiles en tiempo real...</div>'
+        + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>';
+    }
+    if (state.telErr) {
+      return head + '<div class="mrd-msg err">' + esc(state.telErr) + '</div>'
+        + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>';
+    }
+
+    const d = state.telData || { total: 0, open: 0, closed: 0, botUploading: 0, botRunning: 0, devices: [], profiles: [] };
+    const allProfs = Array.isArray(d.profiles) ? d.profiles : [];
+    const filtered = allProfs.filter((p) => mrdTelMatches(p, state.telFilter, state.telSearch));
+
+    const kpisHtml = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px;margin-bottom:12px">'
+      + '<div class="mrd-kpi" style="background:#fffaf4;border:1.5px solid #f1dfd3;border-radius:12px;padding:10px;text-align:center"><small style="display:block;color:#7a6456;font-size:11px">Creados</small><b style="font-size:20px">' + Number(d.total || 0) + '</b></div>'
+      + '<div class="mrd-kpi" style="background:#f0fdf4;border:1.5px solid #bbf7d0;border-radius:12px;padding:10px;text-align:center"><small style="display:block;color:#166534;font-size:11px">🟢 Abiertos</small><b style="font-size:20px;color:#16a34a">' + Number(d.open || 0) + '</b></div>'
+      + '<div class="mrd-kpi" style="background:#f9fafb;border:1.5px solid #e5e7eb;border-radius:12px;padding:10px;text-align:center"><small style="display:block;color:#4b5563;font-size:11px">⚪ Cerrados</small><b style="font-size:20px;color:#374151">' + Number(d.closed || 0) + '</b></div>'
+      + '<div class="mrd-kpi" style="background:#fffbeb;border:1.5px solid #fde68a;border-radius:12px;padding:10px;text-align:center"><small style="display:block;color:#92400e;font-size:11px">🚀 Bot Subiendo / Activo</small><b style="font-size:18px;color:#d97706">' + Number(d.botUploading || 0) + ' / ' + Number(d.botRunning || 0) + '</b></div>'
+      + '</div>';
+
+    const pills = [
+      { id: 'all', label: 'Todos (' + allProfs.length + ')' },
+      { id: 'open', label: '🟢 Abiertos (' + allProfs.filter((p) => !p.stale && p.status === 'open').length + ')' },
+      { id: 'closed', label: '⚪ Cerrados (' + allProfs.filter((p) => p.stale || p.status !== 'open').length + ')' },
+      { id: 'uploading', label: '🚀 Subiendo (' + allProfs.filter((p) => !p.stale && p.botState === 'uploading').length + ')' },
+      { id: 'running', label: '🤖 Bot Activo (' + allProfs.filter((p) => !p.stale && (p.botState === 'running' || p.botState === 'active')).length + ')' },
+    ].map((f) => '<button type="button" class="mrd-filter-pill ' + (state.telFilter === f.id ? 'on' : '') + '" data-cli-tel-f="' + f.id + '">' + esc(f.label) + '</button>').join('');
+
+    const controlsHtml = '<div style="margin-bottom:10px">'
+      + '<input type="search" id="mrd-tel-search" value="' + esc(state.telSearch) + '" placeholder="Buscar por nombre, carpeta, PC, licencia o proxy..." style="width:100%;box-sizing:border-box;padding:9px 12px;border-radius:10px;border:1.5px solid #f1dfd3;font-size:13px;margin-bottom:8px">'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap">' + pills + '</div>'
+      + '</div>';
+
+    let listHtml = '';
+    if (filtered.length === 0) {
+      listHtml = '<div class="mrd-cp-note">' + (allProfs.length === 0 ? 'Aún no hay perfiles reportados. Abre MacroRD Browser en tu PC para ver tus perfiles aquí en tiempo real.' : 'No hay perfiles que coincidan con tu búsqueda o filtro.') + '</div>';
+    } else {
+      listHtml = '<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">'
+        + filtered.map((p) => {
+          const pcBadge = p.stale ? ' <span class="mrd-b-amber" style="font-size:10px">⚠️ Sin señal</span>' : '';
+          return '<div style="background:#fff;border:1.5px solid #f1dfd3;border-radius:12px;padding:10px 12px">'
+            + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">'
+            + '<div>'
+            + '<div style="font-weight:800;font-size:14px">' + esc(p.name || p.id || 'Perfil') + '</div>'
+            + '<div style="font-size:12px;color:#7a6456">📁 ' + esc(p.folder || 'Sin carpeta') + ' · 💻 ' + esc(p.deviceName || p.deviceId || 'PC') + pcBadge + '</div>'
+            + '</div>'
+            + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">' + mrdTelStatusBadgeHtml(p) + '</div>'
+            + '</div>'
+            + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #f1dfd3;font-size:12px">'
+            + '<div><span style="color:#7a6456">Bot:</span> ' + mrdTelBotBadgeHtml(p) + '</div>'
+            + '<div style="text-align:right;color:#7a6456">'
+            + '<div>🔑 ' + esc(p.botLicense || '—') + ' · 🌐 ' + esc(p.proxyHost || '—') + '</div>'
+            + '<div style="font-size:11px;margin-top:2px">⏱ ' + esc(fmtDrDateTime(p.updatedAt)) + '</div>'
+            + '</div>'
+            + '</div>'
+            + '</div>';
+        }).join('')
+        + '</div>';
+    }
+
+    return head + kpisHtml + controlsHtml + listHtml
+      + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
+  }
+
   function mrdCloseClientPlanModal() {
+    clearClientTelemetryTimer();
     const m = document.getElementById('mrd-client-plan-modal');
     if (m) m.remove();
   }
@@ -3547,7 +3870,42 @@
       couponMsg: '',
       couponMsgOk: true,
       couponChecking: false,
+      telLoaded: false,
+      telLoading: false,
+      telData: null,
+      telErr: '',
+      telFilter: 'all',
+      telSearch: '',
     };
+
+    async function loadTelemetryData(force) {
+      if (!state.clientStatus.at) return;
+      if (state.telLoading || (state.telLoaded && !force)) return;
+      state.telLoading = true;
+      state.telErr = '';
+      if (!state.telLoaded) render();
+      try {
+        state.telData = await fetchMyTelemetry(state.clientStatus.at);
+        state.telLoaded = true;
+      } catch (err) {
+        state.telErr = err.message || 'No se pudo cargar la telemetría de perfiles.';
+      } finally {
+        state.telLoading = false;
+        if (modal.isConnected && state.step === 'profiles') render();
+      }
+    }
+
+    function ensureClientTelemetryTimer() {
+      clearClientTelemetryTimer();
+      if (state.step !== 'profiles' || !modal.isConnected) return;
+      mrdClientTelemetryTimer = setInterval(() => {
+        if (!modal.isConnected || state.step !== 'profiles') {
+          clearClientTelemetryTimer();
+          return;
+        }
+        loadTelemetryData(true);
+      }, 20000);
+    }
 
     async function loadTeamData(force) {
       if (!state.clientStatus.at) return;
@@ -3576,6 +3934,12 @@
           state.teamMsg = '';
           render();
           if (target === 'team' && !state.teamLoaded) loadTeamData(false);
+          if (target === 'profiles') {
+            loadTelemetryData(true);
+            ensureClientTelemetryTimer();
+          } else {
+            clearClientTelemetryTimer();
+          }
         });
       });
     }
@@ -3853,6 +4217,35 @@
             }
           });
         }
+        return;
+      }
+
+      // Step 0a-2: Subpestaña «🖥️ Mis Perfiles»
+      if (state.step === 'profiles') {
+        card.innerHTML = mrdClientProfilesHtml(state);
+        wireClientSubtabs(card);
+
+        const refBtn = card.querySelector('#mrd-tel-refresh');
+        if (refBtn) refBtn.addEventListener('click', () => loadTelemetryData(true));
+
+        const searchEl = card.querySelector('#mrd-tel-search');
+        if (searchEl) searchEl.addEventListener('input', () => {
+          const pos = searchEl.selectionStart;
+          state.telSearch = searchEl.value || '';
+          render();
+          const nextEl = card.querySelector('#mrd-tel-search');
+          if (nextEl) {
+            nextEl.focus();
+            try { if (pos != null) nextEl.setSelectionRange(pos, pos); } catch {}
+          }
+        });
+
+        card.querySelectorAll('[data-cli-tel-f]').forEach((b) => {
+          b.addEventListener('click', () => {
+            state.telFilter = b.getAttribute('data-cli-tel-f') || 'all';
+            render();
+          });
+        });
         return;
       }
 
