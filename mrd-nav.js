@@ -380,6 +380,124 @@
     return { ...DEFAULT_PAY_CFG, banks: resolveLiveBanks(PAYMENT_BANKS) };
   }
 
+
+  // ---------- v2.9.0: CSV contable seguro, Cupones y Anuncio Global ----------
+  function csvEscapeCell(val) {
+    let s = val == null ? '' : String(val);
+    if (/^[\t\r]*[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    if (/[",\n\r]/.test(s)) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  function buildCsvString(headers, rows) {
+    const lines = [headers.map(csvEscapeCell).join(',')];
+    for (const row of rows) {
+      lines.push(row.map(csvEscapeCell).join(','));
+    }
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  function downloadCsvFile(filename, csvContent) {
+    if (typeof document === 'undefined' || typeof Blob === 'undefined') return false;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { a.remove(); } catch {}
+      try { URL.revokeObjectURL(url); } catch {}
+    }, 200);
+    return true;
+  }
+
+  async function callMrdAdminRest(authOpt, method, path, op, payload) {
+    const secret = (typeof authOpt === 'object' && authOpt && authOpt.adminSecret) || getAdminSecret();
+    const token = typeof authOpt === 'string' ? authOpt : (authOpt && authOpt.adminToken) || '';
+    const headers = {};
+    const upperMethod = String(method || 'GET').toUpperCase();
+    const pObj = payload && typeof payload === 'object' ? payload : {};
+    if (upperMethod !== 'GET') headers['Content-Type'] = 'application/json';
+
+    if (secret) {
+      const ts = Date.now();
+      const nonce = randomNonce();
+      const pHash = await sha256Hex(JSON.stringify(pObj));
+      const sig = await hmacB64u(secret, ['mrw1', 'mrd', op, pHash, ts, nonce].join('|'));
+      headers['X-MR-Admin-Ts'] = String(ts);
+      headers['X-MR-Admin-Nonce'] = nonce;
+      headers['X-MR-Admin-Sig'] = sig;
+    } else if (token) {
+      headers['Authorization'] = 'Bearer ' + token;
+    } else {
+      throw new Error('Inicia sesión como administrador.');
+    }
+
+    const fetchOpts = { method: upperMethod, headers };
+    if (upperMethod !== 'GET' && upperMethod !== 'DELETE') {
+      fetchOpts.body = JSON.stringify(pObj);
+    } else if (upperMethod === 'DELETE' && Object.keys(pObj).length && !path.includes('?')) {
+      fetchOpts.body = JSON.stringify(pObj);
+    }
+    const res = await fetch(getWorkerBase() + path, fetchOpts);
+    const data = await res.json().catch(() => ({ ok: false, error: 'invalid_response' }));
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  async function fetchAnnouncement() {
+    try {
+      const res = await fetch(getWorkerBase() + '/mrd/announcement', { method: 'GET' });
+      const data = await res.json().catch(() => null);
+      if (data && data.ok && data.announcement) return data.announcement;
+    } catch {}
+    return { enabled: false, title: '', message: '', type: 'info', ctaUrl: '', updatedAt: null };
+  }
+
+  async function validateClientCoupon(at, code, planId) {
+    const res = await fetch(getWorkerBase() + '/mrd/coupons/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-MRD-Token': at },
+      body: JSON.stringify({ at, code, planId }),
+    });
+    const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
+    if (!res.ok || !data.ok) {
+      throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  function renderAnnouncementBannerHtml(ann) {
+    if (!ann || !ann.enabled) return '';
+    const title = String(ann.title || '').trim();
+    const message = String(ann.message || '').trim();
+    if (!title && !message) return '';
+    const t = ['info', 'success', 'warning', 'danger'].includes(ann.type) ? ann.type : 'info';
+    const colors = {
+      info: { bg: '#eef6ff', border: '#93c5fd', text: '#1e3a8a', icon: 'ℹ️' },
+      success: { bg: '#ecfdf3', border: '#86efac', text: '#14532d', icon: '✅' },
+      warning: { bg: '#fff8eb', border: '#fcd34d', text: '#78350f', icon: '⚠️' },
+      danger: { bg: '#fef2f2', border: '#fca5a5', text: '#7f1d1d', icon: '🚨' },
+    }[t];
+    const ctaUrl = String(ann.ctaUrl || '').trim();
+    const safeCta = ctaUrl.startsWith('https://')
+      ? '<div style="margin-top:6px"><a href="' + esc(ctaUrl) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:5px 11px;border-radius:8px;background:' + colors.text + ';color:#fff;font-size:12px;font-weight:700;text-decoration:none">Ver más →</a></div>'
+      : '';
+    return '<div class="mrd-ann-banner mrd-ann-' + t + '" id="mrd-global-announcement" style="margin:0 0 12px;padding:10px 12px;border-radius:12px;border:1.5px solid ' + colors.border + ';background:' + colors.bg + ';color:' + colors.text + ';font-size:13px">'
+      + (title ? '<div style="font-weight:800;margin-bottom:2px">' + colors.icon + ' ' + esc(title) + '</div>' : '')
+      + (message ? '<div style="line-height:1.4">' + esc(message) + '</div>' : '')
+      + safeCta
+      + '</div>';
+  }
+
   async function requestClientDeviceRelease(at, reason) {
     const res = await fetch(getWorkerBase() + '/mrd/devices/request-release', {
       method: 'POST',
@@ -985,6 +1103,7 @@
     const activeStatusFilter = opts._statusFilter || 'all';
     const activeSubtab = opts._subtab || 'clients';
     const activePayFilter = opts._payFilter || 'pending';
+    const activePayMonth = opts._payMonth || 'all';
 
     containerEl.innerHTML = '<div class="card"><p class="hint">Cargando panel de MacroRD Browser...</p></div>';
     let data, payData;
@@ -1055,6 +1174,8 @@
         <button type="button" class="mrd-subtab ${activeSubtab === 'payments' ? 'on' : ''}" data-mrd-subtab="payments">
           💳 Pagos ${pendingCount > 0 ? '<span class="mrd-pill-cnt">' + pendingCount + '</span>' : '(' + payments.length + ')'}
         </button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'coupons' ? 'on' : ''}" data-mrd-subtab="coupons">🎟️ Cupones</button>
+        <button type="button" class="mrd-subtab ${activeSubtab === 'announcement' ? 'on' : ''}" data-mrd-subtab="announcement">📢 Anuncio</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'releases' ? 'on' : ''}" data-mrd-subtab="releases">📦 Versiones</button>
         <button type="button" class="mrd-subtab ${activeSubtab === 'audit' ? 'on' : ''}" data-mrd-subtab="audit">📋 Auditoría</button>
       </div>
@@ -1073,8 +1194,259 @@
       _statusFilter: activeStatusFilter,
       _subtab: activeSubtab,
       _payFilter: activePayFilter,
+      _payMonth: activePayMonth,
       ...override,
     });
+
+
+    if (activeSubtab === 'coupons') {
+      containerEl.innerHTML = `
+        ${subtabsHtml}
+        ${pendingBannerHtml}
+        <div id="mrd-latest-banner"></div>
+        <div class="card form">
+          <h3>🎟️ Crear cupón de descuento o días extra</h3>
+          <div class="mrd-grid-2">
+            <label>Código del cupón (A-Z, 0-9, _ o -)
+              <input id="mrd-cpn-code" type="text" maxlength="32" placeholder="Ej: PROMO20 o EXTRA7">
+            </label>
+            <label>Tipo de beneficio
+              <select id="mrd-cpn-type">
+                <option value="percent">% Descuento (1–90%)</option>
+                <option value="extra_days">Días extra (1–60 días)</option>
+              </select>
+            </label>
+            <label>Valor (% o días)
+              <input id="mrd-cpn-value" type="number" min="1" max="90" value="15">
+            </label>
+            <label>Límite de usos (0 = ilimitado)
+              <input id="mrd-cpn-maxuses" type="number" min="0" max="100000" value="0">
+            </label>
+            <label style="grid-column:1/-1">Fecha de vencimiento (opcional)
+              <input id="mrd-cpn-expires" type="date">
+            </label>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button type="button" id="mrd-cpn-create-btn" class="btn main sm">🎟️ Crear cupón</button>
+            <button type="button" id="mrd-cpn-refresh-btn" class="btn ghost sm">Actualizar</button>
+          </div>
+          <p id="mrd-cpn-msg" class="mrd-msg"></p>
+        </div>
+        <div class="card">
+          <h3>📋 Cupones activos e historial</h3>
+          <div id="mrd-cpn-list"><p class="hint">Cargando cupones…</p></div>
+        </div>
+      `;
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      const jumpBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+      if (jumpBtn) jumpBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+      mrdFillLatestBanner(containerEl);
+
+      const setCpnMsg = (txt, ok) => {
+        const el = containerEl.querySelector('#mrd-cpn-msg');
+        if (!el) return;
+        el.textContent = txt;
+        el.className = 'mrd-msg ' + (ok ? 'ok' : 'err');
+      };
+
+      const loadCoupons = async () => {
+        const listEl = containerEl.querySelector('#mrd-cpn-list');
+        if (!listEl) return;
+        try {
+          const res = await callMrdAdminRest(authOpt, 'GET', '/mrd/coupons', 'coupons_list', {});
+          const items = Array.isArray(res.coupons) ? res.coupons : [];
+          if (!items.length) {
+            listEl.innerHTML = '<p class="hint">No hay cupones creados todavía.</p>';
+            return;
+          }
+          listEl.innerHTML = items.map((c) => {
+            const label = c.type === 'percent' ? (c.value + '% desc.') : ('+' + c.value + ' días extra');
+            const usesTxt = (c.usedCount || 0) + ' / ' + (c.maxUses ? c.maxUses : '∞');
+            const expTxt = c.expiresAt ? fmtDateShort(Date.parse(c.expiresAt)) : 'Sin vencimiento';
+            const pill = c.enabled ? '<span class="mrd-b-green">Activo</span>' : '<span class="mrd-b-red">Inactivo</span>';
+            return `
+              <div class="mrd-row-card" data-cpn-code="${esc(c.code)}">
+                <div class="mrd-row-top">
+                  <div><strong style="font-family:ui-monospace,monospace">${esc(c.code)}</strong> · <b>${esc(label)}</b></div>
+                  <div class="mrd-row-meta">${pill}</div>
+                </div>
+                <div style="font-size:12px;color:#7a6456;margin-bottom:8px">
+                  Usos: <b>${esc(usesTxt)}</b> · Vence: <b>${esc(expTxt)}</b>
+                </div>
+                <div class="mrd-row-controls">
+                  <button type="button" class="btn ghost sm mrd-cpn-toggle" data-code="${esc(c.code)}" data-next="${c.enabled ? '0' : '1'}">${c.enabled ? '⏸️ Desactivar' : '▶️ Activar'}</button>
+                  <button type="button" class="btn ghost sm mrd-cpn-delete" data-code="${esc(c.code)}" style="color:#b42318;border-color:#f4b4b4">🗑️ Eliminar</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+          listEl.querySelectorAll('.mrd-cpn-toggle').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              btn.disabled = true;
+              try {
+                await callMrdAdminRest(authOpt, 'POST', '/mrd/coupons/toggle', 'coupons_toggle', {
+                  code: btn.dataset.code,
+                  enabled: btn.dataset.next === '1',
+                });
+                setCpnMsg('Cupón ' + btn.dataset.code + ' actualizado.', true);
+                loadCoupons();
+              } catch (err) {
+                setCpnMsg(err.message, false);
+                btn.disabled = false;
+              }
+            });
+          });
+          listEl.querySelectorAll('.mrd-cpn-delete').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const ok = await mrdConfirmDialog({
+                title: 'Eliminar cupón',
+                text: '¿Seguro que deseas eliminar el cupón ' + btn.dataset.code + '?',
+                okLabel: 'Sí, eliminar',
+                danger: true,
+              });
+              if (!ok) return;
+              btn.disabled = true;
+              try {
+                const c = btn.dataset.code;
+                await callMrdAdminRest(authOpt, 'DELETE', '/mrd/coupons?code=' + encodeURIComponent(c), 'coupons_delete', { code: c });
+                setCpnMsg('Cupón ' + c + ' eliminado.', true);
+                loadCoupons();
+              } catch (err) {
+                setCpnMsg(err.message, false);
+                btn.disabled = false;
+              }
+            });
+          });
+        } catch (err) {
+          listEl.innerHTML = '<p class="mrd-msg err">' + esc(err.message) + '</p>';
+        }
+      };
+      loadCoupons();
+
+      containerEl.querySelector('#mrd-cpn-refresh-btn').addEventListener('click', loadCoupons);
+      containerEl.querySelector('#mrd-cpn-create-btn').addEventListener('click', async () => {
+        const code = containerEl.querySelector('#mrd-cpn-code').value.trim().toUpperCase();
+        const type = containerEl.querySelector('#mrd-cpn-type').value;
+        const value = Number(containerEl.querySelector('#mrd-cpn-value').value);
+        const maxUses = Number(containerEl.querySelector('#mrd-cpn-maxuses').value || 0);
+        const expiresAt = containerEl.querySelector('#mrd-cpn-expires').value.trim();
+        try {
+          setCpnMsg('Creando cupón…', true);
+          await callMrdAdminRest(authOpt, 'POST', '/mrd/coupons/create', 'coupons_create', {
+            code,
+            type,
+            value,
+            maxUses: maxUses > 0 ? maxUses : null,
+            expiresAt: expiresAt || null,
+          });
+          containerEl.querySelector('#mrd-cpn-code').value = '';
+          setCpnMsg('Cupón ' + code + ' creado correctamente.', true);
+          loadCoupons();
+        } catch (err) {
+          setCpnMsg(err.message, false);
+        }
+      });
+      return;
+    }
+
+    if (activeSubtab === 'announcement') {
+      containerEl.innerHTML = `
+        ${subtabsHtml}
+        ${pendingBannerHtml}
+        <div id="mrd-latest-banner"></div>
+        <div class="card form">
+          <h3>📢 Banner de Anuncio Global (clientes y MacroRD Browser)</h3>
+          <p class="hint" style="margin:0 0 10px">Se muestra en la parte superior de 🌐 Navegadores para todos los clientes y también en MacroRD Browser v2.9.0.</p>
+          <label style="display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:10px">
+            <input id="mrd-ann-enabled" type="checkbox" style="width:auto">
+            Activar anuncio global
+          </label>
+          <div class="mrd-grid-2">
+            <label>Título del anuncio
+              <input id="mrd-ann-title" type="text" maxlength="120" placeholder="Ej: Mantenimiento programado o Nueva versión">
+            </label>
+            <label>Tipo / color
+              <select id="mrd-ann-type">
+                <option value="info">ℹ️ Info (azul)</option>
+                <option value="success">✅ Éxito (verde)</option>
+                <option value="warning">⚠️ Aviso (ámbar)</option>
+                <option value="danger">🚨 Urgente (rojo)</option>
+              </select>
+            </label>
+            <label style="grid-column:1/-1">Mensaje
+              <textarea id="mrd-ann-message" class="mrd-modal-ta" maxlength="600" placeholder="Texto que verán los clientes..."></textarea>
+            </label>
+            <label style="grid-column:1/-1">Enlace CTA opcional (debe comenzar con https://)
+              <input id="mrd-ann-cta" type="url" maxlength="400" placeholder="https://ghostdr.app/">
+            </label>
+          </div>
+          <div id="mrd-ann-preview" style="margin-top:10px"></div>
+          <div class="row" style="margin-top:10px">
+            <button type="button" id="mrd-ann-save" class="btn main sm">📢 Guardar anuncio</button>
+          </div>
+          <p id="mrd-ann-msg" class="mrd-msg"></p>
+        </div>
+      `;
+      containerEl.querySelectorAll('[data-mrd-subtab]').forEach((b) => {
+        b.addEventListener('click', () => reload({ _subtab: b.getAttribute('data-mrd-subtab') }));
+      });
+      const jumpBtn = containerEl.querySelector('#mrd-jump-pending-pays');
+      if (jumpBtn) jumpBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
+      mrdFillLatestBanner(containerEl);
+
+      const updateAnnPreview = () => {
+        const prev = containerEl.querySelector('#mrd-ann-preview');
+        if (!prev) return;
+        const draft = {
+          enabled: true,
+          title: containerEl.querySelector('#mrd-ann-title').value.trim(),
+          message: containerEl.querySelector('#mrd-ann-message').value.trim(),
+          type: containerEl.querySelector('#mrd-ann-type').value,
+          ctaUrl: containerEl.querySelector('#mrd-ann-cta').value.trim(),
+        };
+        prev.innerHTML = renderAnnouncementBannerHtml(draft) || '<p class="hint">Vista previa vacía (agrega título o mensaje).</p>';
+      };
+
+      fetchAnnouncement().then((ann) => {
+        if (!containerEl.isConnected) return;
+        containerEl.querySelector('#mrd-ann-enabled').checked = Boolean(ann.enabled);
+        containerEl.querySelector('#mrd-ann-title').value = ann.title || '';
+        containerEl.querySelector('#mrd-ann-message').value = ann.message || '';
+        containerEl.querySelector('#mrd-ann-type').value = ann.type || 'info';
+        containerEl.querySelector('#mrd-ann-cta').value = ann.ctaUrl || '';
+        updateAnnPreview();
+      });
+
+      ['#mrd-ann-title', '#mrd-ann-message', '#mrd-ann-type', '#mrd-ann-cta'].forEach((sel) => {
+        const el = containerEl.querySelector(sel);
+        if (el) el.addEventListener('input', updateAnnPreview);
+      });
+
+      containerEl.querySelector('#mrd-ann-save').addEventListener('click', async () => {
+        const msgEl = containerEl.querySelector('#mrd-ann-msg');
+        try {
+          msgEl.textContent = 'Guardando anuncio…';
+          msgEl.className = 'mrd-msg ok';
+          await callMrdAdmin(authOpt, {
+            op: 'set_announcement',
+            enabled: containerEl.querySelector('#mrd-ann-enabled').checked,
+            title: containerEl.querySelector('#mrd-ann-title').value.trim(),
+            message: containerEl.querySelector('#mrd-ann-message').value.trim(),
+            type: containerEl.querySelector('#mrd-ann-type').value,
+            ctaUrl: containerEl.querySelector('#mrd-ann-cta').value.trim(),
+          });
+          msgEl.textContent = 'Anuncio global guardado correctamente.';
+          msgEl.className = 'mrd-msg ok';
+          updateAnnPreview();
+        } catch (err) {
+          msgEl.textContent = err.message;
+          msgEl.className = 'mrd-msg err';
+        }
+      });
+      return;
+    }
 
     if (activeSubtab === 'releases') {
       containerEl.innerHTML = `
@@ -1249,13 +1621,25 @@
       const timeVal = String(cfg.confirmTimeText || DEFAULT_PAY_CFG.confirmTimeText);
       const supportVal = String(cfg.supportUrl || DEFAULT_PAY_CFG.supportUrl);
       const liveBanks = resolveLiveBanks(cfg.banks);
-      const shownPayments = activePayFilter === 'pending'
+      const statusFilteredPayments = activePayFilter === 'pending'
         ? pendingPayments
         : activePayFilter === 'approved'
           ? approvedPayments
           : activePayFilter === 'rejected'
             ? rejectedPayments
             : payments;
+      const availableMonths = Array.from(new Set(payments.map((p) => {
+        const d = p && p.createdAt ? new Date(p.createdAt) : null;
+        if (!d || isNaN(d.getTime())) return '';
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      }).filter(Boolean))).sort().reverse();
+      const shownPayments = activePayMonth && activePayMonth !== 'all'
+        ? statusFilteredPayments.filter((p) => {
+            const d = p && p.createdAt ? new Date(p.createdAt) : null;
+            if (!d || isNaN(d.getTime())) return false;
+            return (d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')) === activePayMonth;
+          })
+        : statusFilteredPayments;
 
       const payCardsHtml = shownPayments.length
         ? shownPayments.map((pay) => {
@@ -1279,6 +1663,7 @@
                 </div>
                 <div style="font-size:14px;margin-bottom:6px">
                   <b>$${pay.amountUsd} USD</b> · <b style="color:#d9770f">RD$ ${esc(dopStr)}</b> · <span>🏦 ${esc(pay.bankName || pay.bank)}</span>
+                  ${pay.couponCode ? ' · <span class="mrd-b-green">🎟️ ' + esc(pay.couponCode) + (pay.couponType === 'extra_days' ? (' (+' + (pay.extraDays || pay.couponValue || 0) + 'd)') : (pay.discountUsd ? (' (-$' + pay.discountUsd + ')') : '')) + '</span>' : ''}
                 </div>
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px">
                   <span style="font-size:12px;color:#7a6456">Nº Confirmación:</span>
@@ -1355,11 +1740,16 @@
 
         <div class="card">
           <h3>💳 Pagos de planes MacroRD Browser</h3>
-          <div class="mrd-pay-filters">
+          <div class="mrd-pay-filters" style="align-items:center">
             <button type="button" class="mrd-pf-btn ${activePayFilter === 'pending' ? 'on' : ''}" data-pf="pending">Pendientes (${pendingPayments.length})</button>
             <button type="button" class="mrd-pf-btn ${activePayFilter === 'approved' ? 'on' : ''}" data-pf="approved">Aprobados (${approvedPayments.length})</button>
             <button type="button" class="mrd-pf-btn ${activePayFilter === 'rejected' ? 'on' : ''}" data-pf="rejected">Rechazados (${rejectedPayments.length})</button>
             <button type="button" class="mrd-pf-btn ${activePayFilter === 'all' ? 'on' : ''}" data-pf="all">Todos (${payments.length})</button>
+            <select id="mrd-pay-month-filter" aria-label="Filtrar por mes" style="padding:6px 10px;border-radius:10px;border:1px solid var(--line,#f1dfd3);font-size:12.5px">
+              <option value="all" ${activePayMonth === 'all' ? 'selected' : ''}>Todos los meses</option>
+              ${availableMonths.map((ym) => '<option value="' + esc(ym) + '" ' + (activePayMonth === ym ? 'selected' : '') + '>' + esc(ym) + '</option>').join('')}
+            </select>
+            <button type="button" id="mrd-export-payments-csv" class="btn ghost sm">📥 Exportar Pagos CSV</button>
           </div>
           <p id="mrd-pay-list-msg" class="mrd-msg"></p>
           <div id="mrd-pay-list-body">${payCardsHtml}</div>
@@ -1379,6 +1769,29 @@
       containerEl.querySelectorAll('[data-pf]').forEach((b) => {
         b.addEventListener('click', () => reload({ _payFilter: b.getAttribute('data-pf') }));
       });
+      const monthSel = containerEl.querySelector('#mrd-pay-month-filter');
+      if (monthSel) monthSel.addEventListener('change', () => reload({ _payMonth: monthSel.value }));
+      const expPayCsvBtn = containerEl.querySelector('#mrd-export-payments-csv');
+      if (expPayCsvBtn) {
+        expPayCsvBtn.addEventListener('click', () => {
+          const headers = ['Fecha', 'Cliente', 'Plan', 'Monto USD', 'Monto RD$', 'Banco', 'Confirmación', 'Estado', 'Cupón'];
+          const rows = shownPayments.map((p) => [
+            fmtDrDateTime(p.createdAt),
+            p.username || p.uid || '',
+            p.planName || p.plan || '',
+            p.amountUsd != null ? p.amountUsd : '',
+            p.amountDop != null ? p.amountDop : '',
+            p.bankName || p.bank || '',
+            p.confirmationDisplay || p.confirmationNumber || '',
+            p.status || '',
+            p.couponCode || '',
+          ]);
+          const csv = buildCsvString(headers, rows);
+          const tag = activePayMonth && activePayMonth !== 'all' ? activePayMonth : new Date().toISOString().slice(0, 10);
+          downloadCsvFile('macrord-pagos-' + tag + '.csv', csv);
+          setMsg('#mrd-pay-list-msg', 'CSV exportado (' + shownPayments.length + ' pagos).', true);
+        });
+      }
       containerEl.querySelector('#mrd-pay-refresh').addEventListener('click', () => reload());
       mrdFillLatestBanner(containerEl);
 
@@ -1572,6 +1985,7 @@
                   : '<button type="button" class="btn ghost sm mrd-btn-revoke" data-uid="' + esc(rec.uid) + '">Revocar</button>'}
                 <button type="button" class="btn ghost sm mrd-btn-client-lics" data-uid="${esc(rec.uid)}">🔑 Licencias MRL</button>
                 <button type="button" class="btn ghost sm mrd-btn-client-detail" data-uid="${esc(rec.uid)}">📝 Notas y Pagos</button>
+                ${rec.subEnd && Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) <= 7 ? '<button type="button" class="btn ghost sm mrd-btn-send-reminder" data-uid="' + esc(rec.uid) + '" data-email="' + esc(rec.email || '') + '">📧 Recordatorio</button>' : ''}
               </div>
               ${rec.notes ? '<div class="mrd-note-box"><b>📝 Nota:</b> ' + esc(rec.notes) + '</div>' : ''}
               ${rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending' ? `
@@ -1654,7 +2068,10 @@
       </div>
 
       <div class="card">
-        <h3>💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <h3 style="margin:0">💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
+          <button type="button" id="mrd-export-clients-csv" class="btn ghost sm">📥 Exportar Clientes CSV</button>
+        </div>
         <div class="mrd-pay-filters" id="mrd-status-pills">
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'all' ? 'on' : ''}" data-sf="all">Todos (${records.length})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'active' ? 'on' : ''}" data-sf="active">Activos (${cntActive})</button>
@@ -1686,6 +2103,61 @@
     const jumpPayBtn = containerEl.querySelector('#mrd-jump-pending-pays');
     if (jumpPayBtn) jumpPayBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
     containerEl.querySelector('#mrd-refresh').addEventListener('click', () => reload());
+
+    const expClientsCsvBtn = containerEl.querySelector('#mrd-export-clients-csv');
+    if (expClientsCsvBtn) {
+      expClientsCsvBtn.addEventListener('click', () => {
+        const q = ((containerEl.querySelector('#mrd-filter') || {}).value || '').trim().toLowerCase();
+        const rowsSrc = q
+          ? visible.filter(({ rec }) => (
+              String(rec.username || '').toLowerCase().includes(q) ||
+              String(rec.uid || '').toLowerCase().includes(q) ||
+              String(rec.notes || '').toLowerCase().includes(q)
+            ))
+          : visible;
+        const headers = ['Usuario', 'Correo', 'Plan', 'Estado', 'Perfiles', 'PCs', 'Fecha Vencimiento', 'Días Restantes', 'Notas'];
+        const rows = rowsSrc.map(({ rec, st }) => {
+          const daysLeft = rec.subEnd ? Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) : '';
+          return [
+            rec.username || '',
+            rec.email || '',
+            (PLANS[rec.plan] && PLANS[rec.plan].name) || rec.plan || '',
+            st.label || '',
+            rec.maxProfiles || ((PLANS[rec.plan] && PLANS[rec.plan].max) || ''),
+            (rec.devices ? rec.devices.length : 0) + '/' + (rec.maxDevices || 1),
+            rec.subEnd ? fmtDateShort(rec.subEnd) : '',
+            daysLeft,
+            rec.notes || '',
+          ];
+        });
+        const csv = buildCsvString(headers, rows);
+        downloadCsvFile('macrord-clientes-' + new Date().toISOString().slice(0, 10) + '.csv', csv);
+        setMsg('#mrd-list-msg', 'CSV exportado (' + rowsSrc.length + ' clientes).', true);
+      });
+    }
+
+    containerEl.querySelectorAll('.mrd-btn-send-reminder').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        const rec = users[uid] || {};
+        const email = btn.dataset.email || rec.email || '';
+        const ok = await mrdConfirmDialog({
+          title: 'Enviar recordatorio por correo',
+          text: '¿Enviar correo de recordatorio de vencimiento a ' + (rec.username || uid) + (email ? (' (' + email + ')') : '') + '?',
+          okLabel: '📧 Enviar ahora',
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        try {
+          const res = await callMrdAdmin(authOpt, { op: 'send_expiry_reminder', uid, email });
+          setMsg('#mrd-list-msg', '📧 Recordatorio enviado a ' + (res.to || res.maskedTo || email), true);
+        } catch (err) {
+          setMsg('#mrd-list-msg', 'Error al enviar recordatorio: ' + err.message, false);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
 
     containerEl.querySelector('#mrd-filter').addEventListener('input', mrdFilterHandler);
     function mrdFilterHandler(e) {
@@ -2445,6 +2917,7 @@
       + '</div>'
       + mrdClientSubtabsHtml('home')
       + '<p class="mrd-cp-sub">MacroRD Browser: descarga, tu plan, tus PCs, licencias y pagos en un solo lugar.</p>'
+      + renderAnnouncementBannerHtml(state.announcement)
       + expiryBannerHtml + dlHtml + planHtml + devicesHtml + licensesHtml + guideHtml + paysHtml + supportHtml
       + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
   }
@@ -2687,6 +3160,12 @@
       teamMsg: '',
       teamMsgOk: true,
       editingMemberId: '',
+      announcement: null,
+      couponInput: '',
+      couponApplied: null,
+      couponMsg: '',
+      couponMsgOk: true,
+      couponChecking: false,
     };
 
     async function loadTeamData(force) {
@@ -2836,9 +3315,21 @@
 
           <div class="mrd-cp-status">
             <div class="mrd-cp-line"><span>Plan elegido</span><b>Plan ${esc(plan.name)} (${plan.max} nav.)</b></div>
-            <div class="mrd-cp-line"><span>Total en USD</span><b>$${plan.price} USD / mes</b></div>
-            <div class="mrd-cp-line"><span>Total en Pesos (RD$)</span><b style="color:#d9770f;font-size:16px">RD$ ${esc(dopStr)}</b></div>
+            ${state.couponApplied && state.couponApplied.discountUsd > 0 ? '<div class="mrd-cp-line"><span>Descuento (' + esc(state.couponApplied.coupon.code) + ')</span><b style="color:#15803d">-$' + state.couponApplied.discountUsd + ' USD</b></div>' : ''}
+            ${state.couponApplied && state.couponApplied.extraDays > 0 ? '<div class="mrd-cp-line"><span>Bono cupón (' + esc(state.couponApplied.coupon.code) + ')</span><b style="color:#15803d">+' + state.couponApplied.extraDays + ' días extra</b></div>' : ''}
+            <div class="mrd-cp-line"><span>Total en USD</span><b>$${state.couponApplied ? state.couponApplied.finalUsd : plan.price} USD / mes</b></div>
+            <div class="mrd-cp-line"><span>Total en Pesos (RD$)</span><b style="color:#d9770f;font-size:16px">RD$ ${esc(state.couponApplied ? Number(state.couponApplied.finalDop).toLocaleString('es-DO') : dopStr)}</b></div>
             <div style="font-size:11px;color:#7a6456;text-align:right;margin-top:2px">Tasa: RD$ ${esc(fmtRate(rate))} / USD</div>
+          </div>
+
+          <div style="margin:0 0 12px;padding:10px;border-radius:12px;border:1px solid #f1dfd3;background:#fffbf7">
+            <label for="mrd-coupon-input" style="display:block;font-size:12.5px;font-weight:800;margin-bottom:6px">🎟️ Código de cupón (opcional)</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="mrd-coupon-input" placeholder="Ej: PROMO20" maxlength="32" value="${esc(state.couponInput || '')}" style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid #e6cdb9;text-transform:uppercase">
+              <button type="button" id="mrd-coupon-apply" class="btn ghost sm" ${state.couponChecking ? 'disabled' : ''}>${state.couponChecking ? 'Validando…' : 'Aplicar'}</button>
+              ${state.couponApplied ? '<button type="button" id="mrd-coupon-clear" class="btn ghost sm">Quitar</button>' : ''}
+            </div>
+            ${state.couponMsg ? '<div class="mrd-msg ' + (state.couponMsgOk ? 'ok' : 'err') + '" style="margin-top:6px">' + esc(state.couponMsg) + '</div>' : ''}
           </div>
 
           <div style="font-size:13px;font-weight:800;margin:0 0 6px">1. Elige el banco para transferir:</div>
@@ -2860,8 +3351,50 @@
         card.querySelector('#mrd-checkout-back').addEventListener('click', () => {
           state.step = 'plans';
           state.errorMsg = '';
+          state.couponApplied = null;
+          state.couponMsg = '';
           render();
         });
+        const cpnInp = card.querySelector('#mrd-coupon-input');
+        if (cpnInp) {
+          cpnInp.addEventListener('input', () => { state.couponInput = cpnInp.value; });
+        }
+        const cpnApply = card.querySelector('#mrd-coupon-apply');
+        if (cpnApply) {
+          cpnApply.addEventListener('click', async () => {
+            const code = String((cpnInp && cpnInp.value) || state.couponInput || '').trim().toUpperCase();
+            state.couponInput = code;
+            if (!code) { state.couponMsg = 'Ingresa un código de cupón.'; state.couponMsgOk = false; render(); return; }
+            if (!state.clientStatus.at) { state.couponMsg = 'Inicia sesión para validar tu cupón.'; state.couponMsgOk = false; render(); return; }
+            state.couponChecking = true;
+            state.couponMsg = '';
+            render();
+            try {
+              const res = await validateClientCoupon(state.clientStatus.at, code, state.planId);
+              state.couponApplied = res;
+              state.couponMsgOk = true;
+              state.couponMsg = res.extraDays > 0
+                ? ('✅ Cupón ' + res.coupon.code + ' aplicado: +' + res.extraDays + ' días extra al aprobar.')
+                : ('✅ Cupón ' + res.coupon.code + ' aplicado: -$' + res.discountUsd + ' USD (RD$ ' + Number(res.finalDop).toLocaleString('es-DO') + ').');
+            } catch (err) {
+              state.couponApplied = null;
+              state.couponMsgOk = false;
+              state.couponMsg = err.message || 'Cupón inválido.';
+            } finally {
+              state.couponChecking = false;
+              render();
+            }
+          });
+        }
+        const cpnClear = card.querySelector('#mrd-coupon-clear');
+        if (cpnClear) {
+          cpnClear.addEventListener('click', () => {
+            state.couponApplied = null;
+            state.couponInput = '';
+            state.couponMsg = '';
+            render();
+          });
+        }
         card.querySelectorAll('[data-bank]').forEach((b) => {
           b.addEventListener('click', () => {
             state.bankId = b.getAttribute('data-bank');
@@ -2920,6 +3453,7 @@
                   confirmationNumber: state.confirmationNumber,
                   ocrStatus: state.ocrStatus || 'manual_review',
                   clientReceiptHash: state.clientReceiptHash,
+                  ...(state.couponApplied && state.couponApplied.coupon ? { couponCode: state.couponApplied.coupon.code } : {}),
                 }),
               });
               const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
@@ -3250,9 +3784,11 @@
       fetchPaymentConfig(),
       mrdFetchClientStatus(),
       fetchBrowserLatest(),
-    ]).then(async ([payCfg, st, rel]) => {
+      fetchAnnouncement(),
+    ]).then(async ([payCfg, st, rel, ann]) => {
       state.browserRelease = rel;
       state.browserReleaseLoaded = true;
+      state.announcement = ann;
       if (!modal.isConnected) return;
       state.payCfg = payCfg;
       state.clientStatus = st;
@@ -3399,6 +3935,9 @@
     mountNavegadoresTab,
     extractConfirmationFromText,
     openClientPlanModal: mrdOpenClientPlanModal,
+    csvEscapeCell,
+    buildCsvString,
+    renderAnnouncementBannerHtml,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
