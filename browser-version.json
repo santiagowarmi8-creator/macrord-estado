@@ -1,16 +1,16 @@
 {
   "ok": true,
-  "version": "2.9.0",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.9.0/MacroRD-Browser-Setup-2.9.0.exe",
-  "sha256": "a4e62bdca0bab36fc3343fe372a83691903cf7b05bf1c122d6e6c5182621f76b",
-  "sizeBytes": 92417230,
-  "releaseDate": "2026-12-24",
+  "version": "2.10.0",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.0/MacroRD-Browser-Setup-2.10.0.exe",
+  "sha256": "9dc3a5f298336a627cf34e589f06dbcf22b13cff932f449cfe69e1c5ca16d0f3",
+  "sizeBytes": 92473345,
+  "releaseDate": "2026-12-25",
   "notes": [
-    "Carpetas de Perfiles (Workspaces): crear, renombrar, color y eliminar carpetas, filtro con contadores reales, asignación individual/masiva y compartir carpeta completa en 👥 Mi Equipo",
-    "Plantillas de Perfil: guardar perfiles como plantilla (sin cookies ni sesiones), renombrar con modal propio y crear 1–50 perfiles respetando límites del plan y licencias MRL",
-    "Proxies Pro: verificación masiva con progreso, latencia (ms), País/Ciudad/ISP y estado (OK/Lento/Caído), más rotación de IP móvil (changeIpUrl) con botón 🔄 Rotar IP y protección anti-SSRF/DNS-rebinding",
-    "Escenarios Visuales v2: variables dinámicas por perfil ({{profileName}}, {{notes}}, {{proxyHost}}, {{folder}}) y Exportar / Importar escenarios en JSON",
-    "Salud del Sistema y Limpieza Segura de Caché: panel de estado y limpieza de caché de perfiles cerrados sin tocar Cookies, Local Storage ni sesiones",
-    "Banner de Anuncio Global conectado a ghostdr.app + 146/146 tests y auditoría de seguridad v2.9.0 con 0 hallazgos (LUZ VERDE)"
+    "Telemetría en vivo hacia ghostdr.app: estado de perfiles y del bot en 🖥️ Mis Perfiles (Cliente) y 🖥️ Perfiles en Vivo (Panel Admin), sin enviar cookies, sesiones ni contraseñas",
+    "Organizador de Ventanas: botón ⊞ Organizar ventanas con modos Cuadrícula (auto, 2x2, 3x2, 4x2) y Cascada",
+    "Programador de Escenarios automático: cada N minutos (mínimo 5) o diario a una hora HH:MM, con pausar, reanudar, ejecutar ahora e historial",
+    "Editor Visual de Cookies: ver, filtrar, agregar y eliminar cookies o por dominio, con sincronización CDP en vivo",
+    "Paleta de Comandos (Ctrl+K) y Modo Tabla Compacta",
+    "Endurecimiento de seguridad en permisos operator y Candado VIP + 160/160 tests y auditoría v2.10.0 con 0 hallazgos (LUZ VERDE)"
   ]
 }
