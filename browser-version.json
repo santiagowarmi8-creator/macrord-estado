@@ -1,16 +1,15 @@
 {
   "ok": true,
-  "version": "2.10.1",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.1/MacroRD-Browser-Setup-2.10.1.exe",
-  "sha256": "d9f217157b8522fed548ece0b69d98b9f28596acb47bdde1828663ad3b8c1098",
-  "sizeBytes": 92494859,
+  "version": "2.10.2",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.2/MacroRD-Browser-Setup-2.10.2.exe",
+  "sha256": "f166b5ad260abe0a43400207d2343705e8278840dc4600e98965166a4ed8280b",
+  "sizeBytes": 92450712,
   "releaseDate": "2026-12-25",
   "notes": [
-    "Barra de direcciones: el texto normal vuelve a buscar en Google",
-    "Cloudflare Turnstile: la verificación ya no se queda atascada",
-    "chrome://extensions vuelve a cargar y mostrar las extensiones",
-    "Licencia del bot MacroRD: se asigna correctamente con licCheck()",
-    "Sin banner de --host-resolver-rules al usar proxy, con protección DNS y WebRTC",
-    "Nueva pantalla Mi Cuenta / Renovar dentro de la app, con la cuenta ya iniciada"
+    "Antidetect 100% nativo en C++ (fingerprint-chromium): se eliminó la extensión visible «MacroRD Antidetect FP», así que en chrome://extensions solo aparece MacroRD y Cloudflare Turnstile en ghostdr.app pasa con el antidetect encendido",
+    "navigator.languages corregido: etiquetas BCP-47 puras, sin valores de calidad (;q=) que delataban el perfil",
+    "Barra de direcciones: el texto normal vuelve a buscar en Google en perfiles nuevos y existentes en Windows («hoi» busca en Google y ya no abre http://hoi)",
+    "Ya no aparece el aviso «Restore pages? Chromium didn't shut down correctly.» al reabrir un perfil",
+    "Proxies más seguros: conexión TLS verificada con proxies HTTPS sin bajar a HTTP plano con credenciales, respaldo CDP en about:blank y flags nativos de pantalla y ubicación"
   ]
 }
