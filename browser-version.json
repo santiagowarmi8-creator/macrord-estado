@@ -1,16 +1,16 @@
 {
   "ok": true,
-  "version": "2.10.0",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.0/MacroRD-Browser-Setup-2.10.0.exe",
-  "sha256": "9dc3a5f298336a627cf34e589f06dbcf22b13cff932f449cfe69e1c5ca16d0f3",
-  "sizeBytes": 92473345,
+  "version": "2.10.1",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.1/MacroRD-Browser-Setup-2.10.1.exe",
+  "sha256": "d9f217157b8522fed548ece0b69d98b9f28596acb47bdde1828663ad3b8c1098",
+  "sizeBytes": 92494859,
   "releaseDate": "2026-12-25",
   "notes": [
-    "Telemetría en vivo hacia ghostdr.app: estado de perfiles y del bot en 🖥️ Mis Perfiles (Cliente) y 🖥️ Perfiles en Vivo (Panel Admin), sin enviar cookies, sesiones ni contraseñas",
-    "Organizador de Ventanas: botón ⊞ Organizar ventanas con modos Cuadrícula (auto, 2x2, 3x2, 4x2) y Cascada",
-    "Programador de Escenarios automático: cada N minutos (mínimo 5) o diario a una hora HH:MM, con pausar, reanudar, ejecutar ahora e historial",
-    "Editor Visual de Cookies: ver, filtrar, agregar y eliminar cookies o por dominio, con sincronización CDP en vivo",
-    "Paleta de Comandos (Ctrl+K) y Modo Tabla Compacta",
-    "Endurecimiento de seguridad en permisos operator y Candado VIP + 160/160 tests y auditoría v2.10.0 con 0 hallazgos (LUZ VERDE)"
+    "Barra de direcciones: el texto normal vuelve a buscar en Google",
+    "Cloudflare Turnstile: la verificación ya no se queda atascada",
+    "chrome://extensions vuelve a cargar y mostrar las extensiones",
+    "Licencia del bot MacroRD: se asigna correctamente con licCheck()",
+    "Sin banner de --host-resolver-rules al usar proxy, con protección DNS y WebRTC",
+    "Nueva pantalla Mi Cuenta / Renovar dentro de la app, con la cuenta ya iniciada"
   ]
 }
