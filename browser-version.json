@@ -1,17 +1,22 @@
 {
   "ok": true,
-  "version": "2.6.5",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.6.5/MacroRD-Browser-Setup-2.6.5.exe",
-  "sha256": "c35ba7064b5f0e582f9773b9b101e84db8494d397294a91ed62eb48d09a3b043",
-  "sizeBytes": 92414258,
+  "version": "2.7.0",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.7.0/MacroRD-Browser-Setup-2.7.0.exe",
+  "sha256": "e9193af76669529e397d098fcb85c045b4a53407574a323980a8360d519d6f47",
+  "sizeBytes": 92390366,
   "releaseDate": "2026-12-24",
   "notes": [
-    "Inyección de licencia del bot más fiable: solo se aplica a las extensiones MacroRD Normal y MacroRD Horario, espera a que cargue su panel y usa el ID real de la extensión (derivado de manifest.key)",
-    "El canal CDP queda siempre activo en el motor, así la licencia se inyecta al iniciar desde la interfaz o en inicio masivo, y funciona el Sincronizador",
-    "Al cerrar la ventana del navegador con la X, el perfil pasa de «Activo» a «Listo» al instante",
-    "El inicio masivo respeta el candado VIP de cada perfil y avisa cuáles no pudieron iniciar sin detener los demás",
-    "Seguridad: la API local de automatización exige siempre token (se genera uno automáticamente), solo acepta conexiones locales y se bloquean argumentos de Chromium peligrosos",
-    "Mejoras visuales en la tabla de perfiles, etiquetas de licencia, menú de fila y ventanas; la barra de perfiles cabe en 1280x800 sin desplazamiento horizontal",
+    "Panel Admin dentro de la app: nueva subpestaña 💳 Pagos BHD/Banreservas con comprobantes, Aprobar / Rechazar con motivo, tasa USD → RD$ y tiempo de confirmación; en Cuentas, filtros Activos / Vencidos / Sin plan, Ver PCs y liberar equipos, e historial de pagos por cliente",
+    "Proxies: botón Editar con notas, conteo real de perfiles por proxy, buscador y filtros, exportar lista .txt y columna Ciudad / ISP",
+    "Perfiles: pestaña Marcadores y Ext. por perfil, filtro por etiqueta, columna Última apertura, ordenar por columnas y notas con color",
+    "Acciones masivas: cambiar estado, etiquetas, nota y color, Editar en masa (Bulk Edit), exportar cookies, duplicar y Cookie Robot en masa",
+    "Menú ⋮ ampliado: abrir carpeta del perfil, duplicar N copias, exportar cookies directo, exportar / importar perfil individual .zip e historial de sesiones",
+    "Importar perfiles desde CSV/JSON con plantillas descargables y arrastrar archivo de cookies al perfil",
+    "Vista dedicada Licencias MRL con totales, en uso, libres, liberar y auto-asignar",
+    "Sincronizador: Pausar / Reanudar, texto distinto por ventana y pegado sincronizado",
+    "Extensiones: soporte .crx (CRX2/CRX3) y activar / desactivar sin borrar",
+    "Login y apariencia: botones de soporte WhatsApp / Telegram, ¿Olvidaste tu contraseña? y Tema Claro / Oscuro",
+    "Seguridad: auditoría con 0 hallazgos; filtro estricto de extensiones MacroRD, candado VIP al abrir carpeta del perfil y validación del comprobante de pago",
     "Mantiene la asignación automática de licencias por perfil y el motor estable Chromium 148.0.7778.215"
   ]
 }
