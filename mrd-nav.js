@@ -404,6 +404,29 @@
     } catch { return []; }
   }
 
+  async function fetchMyTeam(at) {
+    if (!at) throw new Error('Inicia sesión para ver tu equipo.');
+    const res = await fetch(getWorkerBase() + '/mrd/teams/me?at=' + encodeURIComponent(at), {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + at },
+    });
+    const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
+    if (!res.ok || !data.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  async function callTeamsApi(at, subPath, payload) {
+    if (!at) throw new Error('Sesión requerida.');
+    const res = await fetch(getWorkerBase() + '/mrd/teams/' + subPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + at },
+      body: JSON.stringify({ ...(payload || {}), at }),
+    });
+    const data = await res.json().catch(() => ({ ok: false, message: 'Respuesta inválida del servidor.' }));
+    if (!res.ok || !data.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
   // Última versión de MacroRD Browser: Worker /mrd/browser/latest (GET) con fallback a ghostdr.app/browser-version.json
   function mrdNormRelease(d, source) {
     if (!d || typeof d !== 'object') return null;
@@ -2015,6 +2038,25 @@
       '.mrd-home-pays{border:1px solid var(--line,#f1dfd3);border-radius:16px;padding:12px;margin:0 0 12px;font-size:14px}',
       '.mrd-home-pays h3{margin:0 0 4px;font-size:15px}',
       '.mrd-bc-link{border:0;background:none;color:#b5620c;font-weight:800;font-size:13px;cursor:pointer;padding:0}',
+      '.mrd-csubtabs{display:flex;gap:6px;margin:0 0 12px;flex-wrap:wrap}',
+      '.mrd-csubtab{flex:1;min-width:95px;padding:9px 10px;border-radius:12px;border:1.5px solid var(--line,#f1dfd3);background:#fff;color:#2b1c12;font-weight:800;font-size:13px;cursor:pointer;text-align:center}',
+      '.mrd-csubtab.on{border-color:#F7A440;background:#fff6ec;color:#b5620c}',
+      '.mrd-team-box{border:1px solid var(--line,#f1dfd3);background:#fffaf6;border-radius:16px;padding:12px;margin:0 0 12px;font-size:13.5px}',
+      '.mrd-team-box h3{margin:0 0 6px;font-size:15px}',
+      '.mrd-team-member{border:1px solid #f1dfd3;background:#fff;border-radius:12px;padding:10px 11px;margin-top:8px}',
+      '.mrd-role-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800}',
+      '.mrd-role-admin{background:#ede9fe;color:#5b21b6}',
+      '.mrd-role-operator{background:#e0f2fe;color:#0369a1}',
+      '.mrd-role-owner{background:#fef3c7;color:#92400e}',
+      '.mrd-perm-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}',
+      '.mrd-perm-chip{font-size:11px;font-weight:700;padding:2px 7px;border-radius:8px;background:#f7f3ef;color:#5c4738;border:1px solid #eadad0}',
+      '.mrd-team-form{display:grid;gap:8px;margin-top:8px}',
+      '.mrd-team-form input[type="text"],.mrd-team-form input[type="email"],.mrd-team-form select{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1.5px solid #e6cfc0;background:#fff;color:#2b1c12;font-size:13px}',
+      '.mrd-team-checks{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;font-size:12.5px}',
+      '.mrd-team-checks label{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #f1dfd3;border-radius:9px;padding:6px 8px;cursor:pointer}',
+      '.mrd-team-msg{padding:9px 11px;border-radius:12px;font-size:13px;font-weight:700;margin:0 0 10px}',
+      '.mrd-team-msg.ok{background:#ecfdf3;color:#067647;border:1px solid #abefc6}',
+      '.mrd-team-msg.err{background:#fef3f2;color:#b42318;border:1px solid #fecdca}',
     ].join('');
     document.head.appendChild(st);
   }
@@ -2401,8 +2443,212 @@
       + '<h2>🌐 Navegadores</h2>'
       + '<button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>'
       + '</div>'
+      + mrdClientSubtabsHtml('home')
       + '<p class="mrd-cp-sub">MacroRD Browser: descarga, tu plan, tus PCs, licencias y pagos en un solo lugar.</p>'
       + expiryBannerHtml + dlHtml + planHtml + devicesHtml + licensesHtml + guideHtml + paysHtml + supportHtml
+      + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
+  }
+
+  function mrdClientSubtabsHtml(active) {
+    return '<div class="mrd-csubtabs" role="tablist">'
+      + '<button type="button" class="mrd-csubtab ' + (active === 'home' ? 'on' : '') + '" data-mrd-csub="home">🌐 Mi Plan</button>'
+      + '<button type="button" class="mrd-csubtab ' + (active === 'team' ? 'on' : '') + '" data-mrd-csub="team">👥 Mi Equipo</button>'
+      + '<button type="button" class="mrd-csubtab ' + (active === 'plans' ? 'on' : '') + '" data-mrd-csub="plans">💳 Renovar / Plan</button>'
+      + '</div>';
+  }
+
+  function mrdRoleBadgeHtml(role) {
+    const r = String(role || 'operator').toLowerCase();
+    if (r === 'owner') return '<span class="mrd-role-pill mrd-role-owner">👑 Dueño</span>';
+    if (r === 'admin') return '<span class="mrd-role-pill mrd-role-admin">🛡️ Admin</span>';
+    return '<span class="mrd-role-pill mrd-role-operator">👤 Operador</span>';
+  }
+
+  function mrdPermsChipsHtml(perms) {
+    const p = perms && typeof perms === 'object' ? perms : {};
+    const chips = [];
+    if (p.canStart) chips.push('▶ Iniciar');
+    if (p.canEdit) chips.push('✏️ Editar');
+    if (p.canExportCookies) chips.push('🍪 Exportar cookies');
+    if (p.canDelete) chips.push('🗑️ Borrar');
+    const profs = Array.isArray(p.allowedProfileIds) ? p.allowedProfileIds : [];
+    const folds = Array.isArray(p.allowedFolders) ? p.allowedFolders : [];
+    if (profs.length) chips.push('🗂️ Perfiles: ' + profs.slice(0, 4).join(', ') + (profs.length > 4 ? ' +' + (profs.length - 4) : ''));
+    if (folds.length) chips.push('📁 Carpetas: ' + folds.slice(0, 3).join(', '));
+    return '<div class="mrd-perm-row">' + (chips.length ? chips.map((c) => '<span class="mrd-perm-chip">' + esc(c) + '</span>').join('') : '<span class="mrd-perm-chip">Solo lectura</span>') + '</div>';
+  }
+
+  function mrdClientTeamHtml(state) {
+    const st = state.clientStatus || { loggedIn: false, at: '', data: null };
+    const head = '<div class="mrd-cp-head">'
+      + '<h2>👥 Mi Equipo</h2>'
+      + '<button type="button" class="mrd-cp-x" data-mrd-cp-close="1" aria-label="Cerrar">✕</button>'
+      + '</div>'
+      + mrdClientSubtabsHtml('team');
+
+    if (!st.loggedIn || !st.at) {
+      return head
+        + '<div class="mrd-team-box"><h3>👥 Subcuentas y Roles</h3><div>Inicia sesión con tu cuenta de MacroRD para gestionar tu equipo, compartir perfiles y ver transferencias.</div></div>'
+        + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>';
+    }
+
+    const msgHtml = state.teamMsg
+      ? '<div class="mrd-team-msg ' + (state.teamMsgOk ? 'ok' : 'err') + '">' + esc(state.teamMsg) + '</div>'
+      : '';
+
+    if (state.teamLoading && !state.teamData) {
+      return head + msgHtml
+        + '<div class="mrd-team-box">Cargando datos de tu equipo…</div>'
+        + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>';
+    }
+
+    if (state.teamErr && !state.teamData) {
+      return head + msgHtml
+        + '<div class="mrd-team-box"><div style="color:#b42318;font-weight:700">' + esc(state.teamErr) + '</div>'
+        + '<button type="button" class="btn ghost sm" id="mrd-team-refresh" style="margin-top:8px">🔄 Reintentar</button></div>'
+        + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar</button>';
+    }
+
+    const td = state.teamData || { team: { members: [], shares: [], transfers: [] }, memberOf: [], incomingTransfers: [] };
+    const team = td.team || { members: [], shares: [], transfers: [] };
+    const members = Array.isArray(team.members) ? team.members : [];
+    const shares = Array.isArray(team.shares) ? team.shares : [];
+    const outgoing = Array.isArray(team.transfers) ? team.transfers : [];
+    const incoming = Array.isArray(td.incomingTransfers) ? td.incomingTransfers : [];
+    const memberOf = Array.isArray(td.memberOf) ? td.memberOf : [];
+
+    // 1. Members list
+    let membersHtml = '<div class="mrd-team-box">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
+      + '<h3>👥 Miembros de mi equipo (' + members.length + ')</h3>'
+      + '<button type="button" class="btn ghost sm" id="mrd-team-refresh">🔄</button>'
+      + '</div>';
+    if (!members.length) {
+      membersHtml += '<div style="font-size:12.5px;color:#7a6456">Aún no has agregado subcuentas. Invita operadores o administradores abajo.</div>';
+    } else {
+      membersHtml += members.map((m) => {
+        const isEditing = state.editingMemberId === m.id;
+        const p = m.permissions || {};
+        const editBlock = isEditing ? (
+          '<div class="mrd-team-form" data-mrd-edit-form="' + esc(m.id) + '" style="margin-top:8px;padding-top:8px;border-top:1px dashed #e6cfc0">'
+          + '<select data-ef="role">'
+          + '<option value="operator"' + (m.role === 'operator' ? ' selected' : '') + '>👤 Operador (solo usar perfiles asignados)</option>'
+          + '<option value="admin"' + (m.role === 'admin' ? ' selected' : '') + '>🛡️ Admin (gestiona operadores y perfiles)</option>'
+          + '</select>'
+          + '<div class="mrd-team-checks">'
+          + '<label><input type="checkbox" data-ef="canStart"' + (p.canStart !== false ? ' checked' : '') + '> Iniciar perfiles</label>'
+          + '<label><input type="checkbox" data-ef="canEdit"' + (p.canEdit ? ' checked' : '') + '> Editar perfiles</label>'
+          + '<label><input type="checkbox" data-ef="canExportCookies"' + (p.canExportCookies ? ' checked' : '') + (m.role === 'operator' ? ' disabled' : '') + '> Exportar cookies</label>'
+          + '<label><input type="checkbox" data-ef="canDelete"' + (p.canDelete ? ' checked' : '') + (m.role === 'operator' ? ' disabled' : '') + '> Borrar perfiles</label>'
+          + '</div>'
+          + '<input type="text" data-ef="allowedProfileIds" placeholder="IDs de perfiles (coma)" value="' + esc((p.allowedProfileIds || []).join(', ')) + '">'
+          + '<input type="text" data-ef="allowedFolders" placeholder="Carpetas permitidas (coma)" value="' + esc((p.allowedFolders || []).join(', ')) + '">'
+          + '<div style="display:flex;gap:6px">'
+          + '<button type="button" class="btn main sm mrd-team-edit-save" data-mid="' + esc(m.id) + '">Guardar cambios</button>'
+          + '<button type="button" class="btn ghost sm mrd-team-edit-cancel">Cancelar</button>'
+          + '</div></div>'
+        ) : '';
+        return '<div class="mrd-team-member">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">'
+          + '<div><b>' + esc(m.name || m.email || m.uid) + '</b> ' + mrdRoleBadgeHtml(m.role) + '</div>'
+          + '<div style="display:flex;gap:5px">'
+          + '<button type="button" class="btn ghost sm mrd-team-edit-btn" data-mid="' + esc(m.id) + '">✏️ Editar</button>'
+          + '<button type="button" class="btn ghost sm mrd-team-remove-btn" data-mid="' + esc(m.id) + '" data-mname="' + esc(m.name || m.email || m.uid) + '" style="color:#b42318">🗑️ Revocar</button>'
+          + '</div></div>'
+          + '<div style="font-size:12px;color:#7a6456;margin-top:2px">' + esc([m.email, m.uid ? ('UID: ' + m.uid.slice(0, 12) + '…') : ''].filter(Boolean).join(' · ')) + '</div>'
+          + mrdPermsChipsHtml(m.permissions)
+          + editBlock
+          + '</div>';
+      }).join('');
+    }
+    membersHtml += '</div>';
+
+    // 2. Invite / Add subaccount form
+    const inviteHtml = '<div class="mrd-team-box">'
+      + '<h3>➕ Agregar / Invitar subcuenta</h3>'
+      + '<form id="mrd-team-invite-form" class="mrd-team-form">'
+      + '<input type="text" id="mrd-ti-ident" placeholder="Email o UID de la subcuenta" required>'
+      + '<input type="text" id="mrd-ti-name" placeholder="Nombre o apodo (opcional)">'
+      + '<select id="mrd-ti-role">'
+      + '<option value="operator">👤 Operador (solo iniciar/usar perfiles, sin exportar cookies ni borrar)</option>'
+      + '<option value="admin">🛡️ Admin (gestiona operadores y perfiles compartidos)</option>'
+      + '</select>'
+      + '<div class="mrd-team-checks">'
+      + '<label><input type="checkbox" id="mrd-ti-start" checked> ▶ Iniciar perfiles</label>'
+      + '<label><input type="checkbox" id="mrd-ti-edit"> ✏️ Editar perfiles</label>'
+      + '<label><input type="checkbox" id="mrd-ti-cookies" disabled> 🍪 Exportar cookies</label>'
+      + '<label><input type="checkbox" id="mrd-ti-del" disabled> 🗑️ Borrar perfiles</label>'
+      + '</div>'
+      + '<input type="text" id="mrd-ti-profiles" placeholder="Perfiles asignados (IDs separados por coma, opcional)">'
+      + '<input type="text" id="mrd-ti-folders" placeholder="Carpetas asignadas (separadas por coma, opcional)">'
+      + '<button type="submit" class="mrd-cp-cta" style="margin:0">➕ Agregar al equipo</button>'
+      + '</form></div>';
+
+    // 3. Share profiles/folders
+    const memberCheckHtml = members.length
+      ? '<div class="mrd-team-checks">'
+        + '<label><input type="checkbox" id="mrd-ts-all" checked> Todos los miembros</label>'
+        + members.map((m) => '<label><input type="checkbox" class="mrd-ts-mem" value="' + esc(m.id) + '"> ' + esc(m.name || m.email || m.uid) + '</label>').join('')
+        + '</div>'
+      : '<div style="font-size:12px;color:#7a6456">Agrega al menos un miembro para compartir perfiles.</div>';
+
+    const sharesListHtml = shares.length
+      ? shares.slice(0, 6).map((s) => '<div class="mrd-my-pay-item">'
+        + '<div><b>' + esc((s.profileIds || []).join(', ') || 'Por carpeta') + '</b>' + ((s.folders || []).length ? ' · 📁 ' + esc(s.folders.join(', ')) : '') + '</div>'
+        + '<div style="font-size:11.5px;color:#7a6456">' + esc(fmtDrDateTime(s.sharedAt)) + (s.note ? ' · ' + esc(s.note) : '') + '</div>'
+        + '</div>').join('')
+      : '<div style="font-size:12px;color:#7a6456;margin-top:6px">Sin perfiles compartidos aún.</div>';
+
+    const shareHtml = '<div class="mrd-team-box">'
+      + '<h3>🤝 Compartir perfiles / carpetas</h3>'
+      + '<form id="mrd-team-share-form" class="mrd-team-form">'
+      + '<input type="text" id="mrd-ts-profiles" placeholder="IDs de perfiles a compartir (ej: prof-1, prof-2)">'
+      + '<input type="text" id="mrd-ts-folders" placeholder="Carpetas a compartir (ej: Facebook-RD)">'
+      + memberCheckHtml
+      + '<input type="text" id="mrd-ts-note" placeholder="Nota opcional (ej: Turno noche)">'
+      + '<button type="submit" class="btn main sm">🤝 Compartir ahora</button>'
+      + '</form>'
+      + sharesListHtml
+      + '</div>';
+
+    // 4. Transfer profile + history
+    const allTransfers = [...outgoing.map((t) => ({ ...t, _dir: 'Saliente' })), ...incoming.map((t) => ({ ...t, _dir: 'Entrante' }))];
+    const transfersListHtml = allTransfers.length
+      ? allTransfers.slice(0, 8).map((t) => '<div class="mrd-my-pay-item">'
+        + '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">'
+        + '<b>' + esc(t.profileName || t.profileId) + '</b>'
+        + '<span class="mrd-perm-chip">' + esc(t._dir) + (t.hasSnapshot ? ' · 🔒 Snapshot' : '') + '</span>'
+        + '</div>'
+        + '<div style="font-size:12px;color:#7a6456">Destino: <b>' + esc(t.targetEmail || t.targetUid || '—') + '</b> · ' + esc(fmtDrDateTime(t.createdAt)) + '</div>'
+        + (t.note ? '<div style="font-size:12px;color:#5c4738">' + esc(t.note) + '</div>' : '')
+        + '</div>').join('')
+      : '<div style="font-size:12px;color:#7a6456;margin-top:6px">No hay transferencias registradas.</div>';
+
+    const transferHtml = '<div class="mrd-team-box">'
+      + '<h3>📦 Transferir perfil a otra cuenta</h3>'
+      + '<form id="mrd-team-transfer-form" class="mrd-team-form">'
+      + '<input type="text" id="mrd-tt-profile" placeholder="ID del perfil a transferir (ej: prof-fb-01)" required>'
+      + '<input type="text" id="mrd-tt-target" placeholder="Email o UID de la cuenta destino" required>'
+      + '<input type="text" id="mrd-tt-note" placeholder="Nota / motivo (opcional)">'
+      + '<button type="submit" class="btn main sm">📦 Transferir perfil</button>'
+      + '</form>'
+      + transfersListHtml
+      + '</div>';
+
+    // 5. Teams I belong to
+    let memberOfHtml = '';
+    if (memberOf.length) {
+      memberOfHtml = '<div class="mrd-team-box"><h3>🏢 Equipos a los que pertenezco (' + memberOf.length + ')</h3>'
+        + memberOf.map((mo) => '<div class="mrd-team-member">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">'
+          + '<b>Equipo de ' + esc(mo.ownerName || mo.ownerUid) + '</b>' + mrdRoleBadgeHtml(mo.role)
+          + '</div>'
+          + mrdPermsChipsHtml(mo.permissions)
+          + '</div>').join('')
+        + '</div>';
+    }
+
+    return head + msgHtml + membersHtml + inviteHtml + shareHtml + transferHtml + memberOfHtml
       + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
   }
 
@@ -2434,7 +2680,45 @@
       submitting: false,
       errorMsg: '',
       submittedPayment: null,
+      teamLoaded: false,
+      teamLoading: false,
+      teamData: null,
+      teamErr: '',
+      teamMsg: '',
+      teamMsgOk: true,
+      editingMemberId: '',
     };
+
+    async function loadTeamData(force) {
+      if (!state.clientStatus.at) return;
+      if (state.teamLoading || (state.teamLoaded && !force)) return;
+      state.teamLoading = true;
+      state.teamErr = '';
+      render();
+      try {
+        state.teamData = await fetchMyTeam(state.clientStatus.at);
+        state.teamLoaded = true;
+      } catch (err) {
+        state.teamErr = err.message || 'No se pudo cargar tu equipo.';
+      } finally {
+        state.teamLoading = false;
+        render();
+      }
+    }
+
+    function wireClientSubtabs(cardEl) {
+      cardEl.querySelectorAll('[data-mrd-csub]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const target = b.getAttribute('data-mrd-csub');
+          if (!target) return;
+          state.step = target;
+          state.errorMsg = '';
+          state.teamMsg = '';
+          render();
+          if (target === 'team' && !state.teamLoaded) loadTeamData(false);
+        });
+      });
+    }
 
     const modal = document.createElement('div');
     modal.id = 'mrd-client-plan-modal';
@@ -2657,9 +2941,203 @@
         return;
       }
 
+      // Step 0b: Subpestaña «👥 Mi Equipo»
+      if (state.step === 'team') {
+        card.innerHTML = mrdClientTeamHtml(state);
+        wireClientSubtabs(card);
+
+        const refreshBtn = card.querySelector('#mrd-team-refresh');
+        if (refreshBtn) refreshBtn.addEventListener('click', () => loadTeamData(true));
+
+        const roleSel = card.querySelector('#mrd-ti-role');
+        const ckCookies = card.querySelector('#mrd-ti-cookies');
+        const ckDel = card.querySelector('#mrd-ti-del');
+        if (roleSel && ckCookies && ckDel) {
+          roleSel.addEventListener('change', () => {
+            const isOp = roleSel.value === 'operator';
+            ckCookies.disabled = isOp;
+            ckDel.disabled = isOp;
+            if (isOp) { ckCookies.checked = false; ckDel.checked = false; }
+          });
+        }
+
+        const invForm = card.querySelector('#mrd-team-invite-form');
+        if (invForm) {
+          invForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const ident = String(card.querySelector('#mrd-ti-ident').value || '').trim();
+            if (!ident) return;
+            const isEmail = ident.includes('@');
+            const role = card.querySelector('#mrd-ti-role').value;
+            try {
+              const res = await callTeamsApi(state.clientStatus.at, 'invite', {
+                email: isEmail ? ident : '',
+                uid: isEmail ? '' : ident,
+                name: String(card.querySelector('#mrd-ti-name').value || '').trim(),
+                role,
+                permissions: {
+                  canStart: Boolean(card.querySelector('#mrd-ti-start').checked),
+                  canEdit: Boolean(card.querySelector('#mrd-ti-edit').checked),
+                  canExportCookies: role === 'admin' && Boolean(card.querySelector('#mrd-ti-cookies').checked),
+                  canDelete: role === 'admin' && Boolean(card.querySelector('#mrd-ti-del').checked),
+                  allowedProfileIds: String(card.querySelector('#mrd-ti-profiles').value || ''),
+                  allowedFolders: String(card.querySelector('#mrd-ti-folders').value || ''),
+                },
+              });
+              if (state.teamData) state.teamData.team = res.team;
+              state.teamMsgOk = true;
+              state.teamMsg = 'Subcuenta agregada al equipo.';
+              render();
+            } catch (err) {
+              state.teamMsgOk = false;
+              state.teamMsg = 'Error: ' + err.message;
+              render();
+            }
+          });
+        }
+
+        card.querySelectorAll('.mrd-team-edit-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const mid = btn.getAttribute('data-mid');
+            state.editingMemberId = state.editingMemberId === mid ? '' : mid;
+            render();
+          });
+        });
+
+        card.querySelectorAll('[data-mrd-edit-form]').forEach((ef) => {
+          const rSel = ef.querySelector('[data-ef="role"]');
+          const cCk = ef.querySelector('[data-ef="canExportCookies"]');
+          const cDl = ef.querySelector('[data-ef="canDelete"]');
+          if (rSel && cCk && cDl) {
+            rSel.addEventListener('change', () => {
+              const isOp = rSel.value === 'operator';
+              cCk.disabled = isOp;
+              cDl.disabled = isOp;
+              if (isOp) { cCk.checked = false; cDl.checked = false; }
+            });
+          }
+        });
+
+        card.querySelectorAll('.mrd-team-edit-cancel').forEach((btn) => {
+          btn.addEventListener('click', () => { state.editingMemberId = ''; render(); });
+        });
+
+        card.querySelectorAll('.mrd-team-edit-save').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const mid = btn.getAttribute('data-mid');
+            const ef = card.querySelector('[data-mrd-edit-form="' + mid + '"]');
+            if (!ef) return;
+            const role = ef.querySelector('[data-ef="role"]').value;
+            try {
+              const res = await callTeamsApi(state.clientStatus.at, 'member/update', {
+                memberId: mid,
+                role,
+                permissions: {
+                  canStart: Boolean(ef.querySelector('[data-ef="canStart"]').checked),
+                  canEdit: Boolean(ef.querySelector('[data-ef="canEdit"]').checked),
+                  canExportCookies: role === 'admin' && Boolean(ef.querySelector('[data-ef="canExportCookies"]').checked),
+                  canDelete: role === 'admin' && Boolean(ef.querySelector('[data-ef="canDelete"]').checked),
+                  allowedProfileIds: String(ef.querySelector('[data-ef="allowedProfileIds"]').value || ''),
+                  allowedFolders: String(ef.querySelector('[data-ef="allowedFolders"]').value || ''),
+                },
+              });
+              if (state.teamData) state.teamData.team = res.team;
+              state.editingMemberId = '';
+              state.teamMsgOk = true;
+              state.teamMsg = 'Rol y permisos actualizados.';
+              render();
+            } catch (err) {
+              state.teamMsgOk = false;
+              state.teamMsg = 'Error: ' + err.message;
+              render();
+            }
+          });
+        });
+
+        card.querySelectorAll('.mrd-team-remove-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const mid = btn.getAttribute('data-mid');
+            const mname = btn.getAttribute('data-mname') || 'esta subcuenta';
+            const ok = await mrdConfirmDialog({
+              title: 'Revocar acceso',
+              message: '¿Quitar a ' + mname + ' del equipo al instante?',
+              confirmText: 'Sí, revocar',
+              danger: true,
+            });
+            if (!ok) return;
+            try {
+              const res = await callTeamsApi(state.clientStatus.at, 'member/remove', { memberId: mid });
+              if (state.teamData) state.teamData.team = res.team;
+              state.teamMsgOk = true;
+              state.teamMsg = 'Acceso revocado al instante.';
+              render();
+            } catch (err) {
+              state.teamMsgOk = false;
+              state.teamMsg = 'Error: ' + err.message;
+              render();
+            }
+          });
+        });
+
+        const shareForm = card.querySelector('#mrd-team-share-form');
+        if (shareForm) {
+          shareForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const allChk = card.querySelector('#mrd-ts-all');
+            const selectedMems = Array.from(card.querySelectorAll('.mrd-ts-mem:checked')).map((x) => x.value);
+            try {
+              const res = await callTeamsApi(state.clientStatus.at, 'share', {
+                profileIds: String(card.querySelector('#mrd-ts-profiles').value || ''),
+                folders: String(card.querySelector('#mrd-ts-folders').value || ''),
+                all: Boolean(allChk && allChk.checked),
+                memberIds: selectedMems,
+                note: String(card.querySelector('#mrd-ts-note').value || '').trim(),
+              });
+              if (state.teamData) state.teamData.team = res.team;
+              state.teamMsgOk = true;
+              state.teamMsg = 'Perfiles/carpetas compartidos con el equipo.';
+              render();
+            } catch (err) {
+              state.teamMsgOk = false;
+              state.teamMsg = 'Error: ' + err.message;
+              render();
+            }
+          });
+        }
+
+        const trfForm = card.querySelector('#mrd-team-transfer-form');
+        if (trfForm) {
+          trfForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const profileId = String(card.querySelector('#mrd-tt-profile').value || '').trim();
+            const target = String(card.querySelector('#mrd-tt-target').value || '').trim();
+            if (!profileId || !target) return;
+            const isEmail = target.includes('@');
+            try {
+              const res = await callTeamsApi(state.clientStatus.at, 'transfer', {
+                profileId,
+                targetEmail: isEmail ? target : '',
+                targetUid: isEmail ? '' : target,
+                note: String(card.querySelector('#mrd-tt-note').value || '').trim(),
+              });
+              if (state.teamData) state.teamData.team = res.team;
+              state.teamMsgOk = true;
+              state.teamMsg = 'Perfil transferido y registrado en auditoría.';
+              render();
+            } catch (err) {
+              state.teamMsgOk = false;
+              state.teamMsg = 'Error: ' + err.message;
+              render();
+            }
+          });
+        }
+        return;
+      }
+
       // Step 0: Inicio «🌐 Navegadores» para clientes / rentadores
       if (state.step === 'home') {
         card.innerHTML = mrdClientHomeHtml(state);
+        wireClientSubtabs(card);
         const goPlans = card.querySelector('#mrd-home-renew');
         if (goPlans) {
           goPlans.addEventListener('click', () => {
