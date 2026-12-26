@@ -3231,9 +3231,53 @@
     }
   }
 
+  // Anti-parpadeo: app.js repinta #tabbar cada 1.5 s con `if (tb.innerHTML !== html) tb.innerHTML = html`.
+  // Como insertamos el botón "Navs", su innerHTML nunca coincide y app.js borraba y recreaba TODA la barra
+  // cada 1.5 s (y 30 ms después volvíamos a meter "Navs"), lo que se ve como parpadeo en iPhone.
+  // Solución: interceptamos innerHTML de #tabbar. Al escribir, comparamos el DOM (no el texto, porque app.js usa
+  // comillas simples y el navegador serializa con dobles): si app.js quiere pintar lo mismo que ya hay (sin contar
+  // nuestro botón), ignoramos la escritura y la barra no se toca. Si de verdad cambió (otra pestaña activa u otro rol),
+  // se pinta y reinsertamos "Navs" en el mismo instante, antes de que el navegador dibuje.
+  const MRD_NATIVE_INNER_HTML = (typeof Element !== 'undefined' && Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')) || null;
+
+  function mrdProtectTabbarInnerHTML(tb) {
+    if (!tb || tb._mrdInnerHTMLProtected || !MRD_NATIVE_INNER_HTML || !MRD_NATIVE_INNER_HTML.get || !MRD_NATIVE_INNER_HTML.set) return;
+    try {
+      Object.defineProperty(tb, 'innerHTML', {
+        configurable: true,
+        enumerable: MRD_NATIVE_INNER_HTML.enumerable,
+        get() {
+          const mine = this.querySelectorAll(':scope > button[data-mrd-tab="nav"]');
+          if (!mine.length) return MRD_NATIVE_INNER_HTML.get.call(this);
+          const clone = this.cloneNode(true);
+          clone.querySelectorAll(':scope > button[data-mrd-tab="nav"]').forEach((n) => n.remove());
+          return MRD_NATIVE_INNER_HTML.get.call(clone);
+        },
+        set(v) {
+          // app.js escribe comillas simples (type='button') y el navegador serializa con dobles (type="button"),
+          // así que la comparación de textos de app.js siempre da "distinto". Comparamos el DOM real:
+          // si lo que app.js quiere pintar es igual a la barra actual sin nuestro botón, no tocamos nada.
+          try {
+            const tpl = document.createElement('template');
+            MRD_NATIVE_INNER_HTML.set.call(tpl, String(v));
+            const cur = Array.from(this.childNodes).filter((n) => !(n.nodeType === 1 && n.matches('button[data-mrd-tab="nav"]')));
+            const want = Array.from(tpl.content.childNodes);
+            const same = cur.length === want.length && cur.every((n, i) => n.nodeType === want[i].nodeType && (n.nodeType === 1 ? n.isEqualNode(want[i]) : n.nodeValue === want[i].nodeValue));
+            if (same && this.querySelector(':scope > button[data-mrd-tab="nav"]')) return;
+          } catch (e) {}
+          MRD_NATIVE_INNER_HTML.set.call(this, v);
+          try { mrdEnsureTabbarButton(); } catch (e) {}
+        },
+      });
+      tb._mrdInnerHTMLProtected = true;
+    } catch (e) {}
+  }
+
   function mrdEnsureTabbarButton() {
     const tb = document.getElementById('tabbar');
-    if (!tb || tb.hidden) return;
+    if (!tb) return;
+    mrdProtectTabbarInnerHTML(tb);
+    if (tb.hidden) return;
     const otherBtns = Array.from(tb.querySelectorAll('button:not([data-mrd-tab])'));
     const hasAdminText = otherBtns.some((x) => /\b(cuentas|resumen|bots)\b/i.test(x.textContent || ''));
     const isAdminBar = mrdAdminVisible() && (Boolean(tb.querySelector('button[data-tab="acc"]')) || hasAdminText || otherBtns.length >= 3);
@@ -3247,7 +3291,8 @@
       tb.insertBefore(b, mas || null);
       existing = b;
     }
-    existing.setAttribute('data-mrd-mode', isAdminBar ? 'admin' : 'client');
+    const mrdMode = isAdminBar ? 'admin' : 'client';
+    if (existing.getAttribute('data-mrd-mode') !== mrdMode) existing.setAttribute('data-mrd-mode', mrdMode);
     tb.classList.toggle('mrd-tb5', tb.querySelectorAll('button').length >= 5);
     if (isAdminBar) {
       updatePendingBadgesDom(mrdPendingPaymentsBadge);
