@@ -1,15 +1,14 @@
 {
   "ok": true,
-  "version": "2.10.2",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.2/MacroRD-Browser-Setup-2.10.2.exe",
-  "sha256": "f166b5ad260abe0a43400207d2343705e8278840dc4600e98965166a4ed8280b",
-  "sizeBytes": 92450712,
-  "releaseDate": "2026-12-25",
+  "version": "2.10.3",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.3/MacroRD-Browser-Setup-2.10.3.exe",
+  "sha256": "71b10b88a96e6a16c2d244696299d2fbd70c61d400c88d4b2ae8d77401313e43",
+  "sizeBytes": 92438288,
+  "releaseDate": "2026-12-26",
   "notes": [
-    "Antidetect 100% nativo en C++ (fingerprint-chromium): se eliminó la extensión visible «MacroRD Antidetect FP», así que en chrome://extensions solo aparece MacroRD y Cloudflare Turnstile en ghostdr.app pasa con el antidetect encendido",
-    "navigator.languages corregido: etiquetas BCP-47 puras, sin valores de calidad (;q=) que delataban el perfil",
-    "Barra de direcciones: el texto normal vuelve a buscar en Google en perfiles nuevos y existentes en Windows («hoi» busca en Google y ya no abre http://hoi)",
-    "Ya no aparece el aviso «Restore pages? Chromium didn't shut down correctly.» al reabrir un perfil",
-    "Proxies más seguros: conexión TLS verificada con proxies HTTPS sin bajar a HTTP plano con credenciales, respaldo CDP en about:blank y flags nativos de pantalla y ubicación"
+    "Licencias sin duplicados ni pérdidas: reintento automático al vincular licencias en línea e intercambio atómico para evitar licencias repetidas entre perfiles",
+    "Puente de proxy más resistente: hasta 3 reintentos automáticos con pausas breves ante microcortes pasajeros de proxy (HTTP, HTTPS y SOCKS5)",
+    "Tamaño de ventana cómodo y memoria por perfil: los perfiles nuevos abren centrados a un tamaño adaptado a tu pantalla y cada perfil recuerda su último tamaño y posición al volver a abrir",
+    "Bot interno sin falsas pausas por microcortes: el aviso «La proxy se cayó» solo pausa las subidas tras 50 minutos de fallo continuo, recuperándose en silencio si la proxy vuelve antes"
   ]
 }
