@@ -4741,7 +4741,7 @@
   }
 
   if (typeof document !== 'undefined') {
-    const boot = () => { wireDomTab(); mrdWireExtras(); };
+    const boot = () => { wireDomTab(); mrdWireExtras(); try { mrdTsWatchGate(); } catch (e) {} };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
   }
@@ -4758,6 +4758,357 @@
     buildCsvString,
     renderAnnouncementBannerHtml,
   };
+
+
+  // ===== APL-29: Turnstile — reintento automático + botón "Reintentar verificación" =====
+  // No invasivo: no toca app.js. Envuelve window.turnstile.render para enterarse de los callbacks
+  // (éxito / error / expirado / timeout) de los widgets de #gate-ts (puerta) y #lg-ts (login).
+  // Si el widget falla o se queda sin verificar (p. ej. microcorte de proxy), reintenta solo con
+  // turnstile.reset() hasta 3 veces (a los 3 s, 6 s y 10 s) y muestra un botón para reintentar a mano.
+  const MRD_TS_AUTO_DELAYS = [3000, 6000, 10000];
+  const MRD_TS_STUCK_MS = 8000;
+  const MRD_TS_SLOTS = [
+    { box: 'gate-ts', gate: 'gate' },
+    { box: 'lg-ts', gate: null },
+  ];
+  const mrdTsState = new Map(); // boxId -> state
+
+  function mrdTsVisible(el) {
+    if (!el || !el.isConnected) return false;
+    for (let n = el; n; n = n.parentElement) {
+      if (n.hidden) return false;
+      if (n.nodeType === 1) {
+        const cs = getComputedStyle(n);
+        if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      }
+    }
+    return true;
+  }
+
+  function mrdTsSlotFor(container) {
+    let el = container;
+    if (typeof container === 'string') {
+      // app.js pasa el id sin '#' (p. ej. 'gate-ts'); aceptar id, '#id' o selector.
+      el = document.getElementById(container.replace(/^#/, ''));
+      if (!el) { try { el = document.querySelector(container); } catch (e) { el = null; } }
+    }
+    if (!el || el.nodeType !== 1) return null;
+    for (const s of MRD_TS_SLOTS) {
+      const box = document.getElementById(s.box);
+      if (box && (el === box || box.contains(el))) return s;
+    }
+    return null;
+  }
+
+  function mrdTsGet(slot) {
+    let st = mrdTsState.get(slot.box);
+    if (!st) {
+      st = { slot, widgetId: null, active: false, verified: false, failed: false, auto: 0, startedAt: 0,
+        tAuto: null, tStuck: null, tWatch: null, btn: null, wrap: null, note: null };
+      mrdTsState.set(slot.box, st);
+    }
+    return st;
+  }
+
+  function mrdTsClearTimers(st) {
+    for (const k of ['tAuto', 'tStuck', 'tWatch']) {
+      if (st[k]) { clearTimeout(st[k]); clearInterval(st[k]); st[k] = null; }
+    }
+  }
+
+  function mrdTsEnsureButton(st) {
+    const box = document.getElementById(st.slot.box);
+    if (!box || !box.parentNode) return null;
+    if (st.wrap && st.wrap.isConnected) return st.btn;
+    const wrap = document.createElement('div');
+    wrap.className = 'mrd-ts-retry';
+    wrap.setAttribute('data-mrd-ts-for', st.slot.box);
+    wrap.hidden = true;
+    wrap.style.cssText = 'display:none;justify-content:center;margin:2px 0 8px';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn ghost mrd-ts-retry-btn';
+    btn.textContent = 'Reintentar verificación';
+    btn.style.cssText = 'padding:8px 14px;border-radius:12px;font-weight:700;cursor:pointer';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      mrdTsManualRetry(st);
+    });
+    wrap.appendChild(btn);
+    box.parentNode.insertBefore(wrap, box.nextSibling);
+    st.wrap = wrap;
+    st.btn = btn;
+    return btn;
+  }
+
+  function mrdTsShowButton(st, show) {
+    const btn = mrdTsEnsureButton(st);
+    if (!btn || !st.wrap) return;
+    const wantHidden = !show;
+    if (st.wrap.hidden !== wantHidden) {
+      st.wrap.hidden = wantHidden;
+      st.wrap.style.display = wantHidden ? 'none' : 'flex';
+    }
+  }
+
+  function mrdTsResetWidget(st) {
+    const ts = window.turnstile;
+    const box = document.getElementById(st.slot.box);
+    try {
+      if (ts && typeof ts.reset === 'function' && st.widgetId != null) {
+        ts.reset(st.widgetId);
+        return true;
+      }
+      if (ts && typeof ts.reset === 'function' && box && box.querySelector('iframe')) {
+        ts.reset();
+        return true;
+      }
+    } catch (e) {}
+    // Respaldo: el script de Turnstile no cargó (app.js muestra el error dentro de la caja) o no hay widget.
+    // Recargamos la página solo si el usuario lo pide a mano; aquí reintentamos cargar el script y
+    // dejamos que app.js vuelva a renderizar en su siguiente ciclo (la puerta reintenta cada 1.5 s tras fallar).
+    try {
+      if (!ts) {
+        const s = document.createElement('script');
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=mrTsReady';
+        s.async = true;
+        s.defer = true;
+        document.head.appendChild(s);
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function mrdTsStop(st) {
+    st.active = false;
+    mrdTsClearTimers(st);
+    mrdTsShowButton(st, false);
+  }
+
+  function mrdTsScheduleAuto(st, delayIdx) {
+    if (st.tAuto) { clearTimeout(st.tAuto); st.tAuto = null; }
+    if (st.auto >= MRD_TS_AUTO_DELAYS.length) return;
+    const delay = MRD_TS_AUTO_DELAYS[Math.max(delayIdx, st.auto)];
+    st.tAuto = setTimeout(() => {
+      st.tAuto = null;
+      if (!st.active || st.verified) return;
+      const box = document.getElementById(st.slot.box);
+      if (!mrdTsVisible(box)) { mrdTsStop(st); return; }
+      if (mrdTsHasToken(box)) { mrdTsVerified(st); return; }
+      if (st.interactive && !st.failed) {
+        // El usuario está resolviendo un reto interactivo: no reiniciar el widget; volver a mirar luego.
+        st.tAuto = setTimeout(() => { st.tAuto = null; mrdTsScheduleAuto(st, st.auto); }, 5000);
+        return;
+      }
+      st.auto++;
+      mrdTsResetWidget(st);
+      mrdTsShowButton(st, true);
+      mrdTsScheduleAuto(st, st.auto);
+    }, delay);
+  }
+
+  function mrdTsHasToken(box) {
+    try {
+      const inp = box && box.querySelector('input[name="cf-turnstile-response"]');
+      return Boolean(inp && inp.value);
+    } catch (e) { return false; }
+  }
+
+  function mrdTsVerified(st) {
+    st.verified = true;
+    st.failed = false;
+    mrdTsClearTimers(st);
+    mrdTsShowButton(st, false);
+  }
+
+  function mrdTsBegin(st) {
+    const box = document.getElementById(st.slot.box);
+    st.active = true;
+    st.verified = false;
+    st.failed = false;
+    st.auto = 0;
+    st.startedAt = Date.now();
+    mrdTsClearTimers(st);
+    mrdTsShowButton(st, false);
+    // Vigilancia: si la puerta/login se oculta, limpiar todo.
+    st.tWatch = setInterval(() => {
+      const b = document.getElementById(st.slot.box);
+      if (!st.active) { mrdTsClearTimers(st); return; }
+      if (!mrdTsVisible(b)) mrdTsStop(st);
+      else if (!st.verified && mrdTsHasToken(b)) mrdTsVerified(st);
+    }, 1000);
+    // Atascado sin verificar > 8 s: mostrar botón y programar reintentos automáticos si aún no hay.
+    st.tStuck = setTimeout(() => {
+      st.tStuck = null;
+      if (!st.active || st.verified) return;
+      const b = document.getElementById(st.slot.box);
+      if (!mrdTsVisible(b)) { mrdTsStop(st); return; }
+      if (mrdTsHasToken(b)) { mrdTsVerified(st); return; }
+      mrdTsShowButton(st, true);
+      if (!st.tAuto && st.auto < MRD_TS_AUTO_DELAYS.length) mrdTsScheduleAuto(st, st.auto);
+    }, MRD_TS_STUCK_MS);
+    void box;
+  }
+
+  function mrdTsOnError(st) {
+    if (st.verified && !st.active) return;
+    if (!st.active) mrdTsBegin(st);
+    st.failed = true;
+    st.verified = false;
+    mrdTsShowButton(st, true);
+    if (!st.tAuto && st.auto < MRD_TS_AUTO_DELAYS.length) mrdTsScheduleAuto(st, st.auto);
+  }
+
+  function mrdTsManualRetry(st) {
+    const box = document.getElementById(st.slot.box);
+    st.verified = false;
+    st.failed = false;
+    st.auto = 0; // el reintento manual vuelve a dar hasta 3 reintentos automáticos
+    if (!st.active) mrdTsBegin(st);
+    if (st.btn) { st.btn.disabled = true; setTimeout(() => { if (st.btn) st.btn.disabled = false; }, 1200); }
+    const ok = mrdTsResetWidget(st);
+    if (!ok && box && !window.turnstile) {
+      // sin API de Turnstile: respaldo final para el usuario = recargar la página
+      try { location.reload(); } catch (e) {}
+      return;
+    }
+    if (st.tAuto) { clearTimeout(st.tAuto); st.tAuto = null; }
+    mrdTsScheduleAuto(st, 0);
+  }
+
+  function mrdTsWrapApi(ts) {
+    if (!ts || typeof ts !== 'object' || ts.__mrdTsWrapped || typeof ts.render !== 'function') return ts;
+    const origRender = ts.render;
+    try {
+      ts.render = function (container, params) {
+        const slot = mrdTsSlotFor(container);
+        let p = params;
+        if (slot && params && typeof params === 'object') {
+          const st = mrdTsGet(slot);
+          p = Object.assign({}, params);
+          const chain = (name, fn) => {
+            const orig = params[name];
+            p[name] = function () {
+              try { fn(st); } catch (e) {}
+              if (typeof orig === 'function') return orig.apply(this, arguments);
+            };
+          };
+          chain('callback', (s) => { if (!s.active) s.active = true; mrdTsVerified(s); });
+          chain('error-callback', (s) => mrdTsOnError(s));
+          chain('timeout-callback', (s) => mrdTsOnError(s));
+          chain('expired-callback', (s) => { s.verified = false; if (!s.active) mrdTsBegin(s); });
+        }
+        const id = origRender.call(this, container, p);
+        if (slot) {
+          const st = mrdTsGet(slot);
+          st.widgetId = id;
+          mrdTsBegin(st);
+        }
+        return id;
+      };
+      Object.defineProperty(ts, '__mrdTsWrapped', { value: true, enumerable: false });
+    } catch (e) {}
+    return ts;
+  }
+
+  function mrdTsInstallHook() {
+    if (typeof window === 'undefined' || window.__mrdTsHookInstalled) return;
+    window.__mrdTsHookInstalled = true;
+    let current = window.turnstile;
+    if (current) mrdTsWrapApi(current);
+    try {
+      const desc = Object.getOwnPropertyDescriptor(window, 'turnstile');
+      if (desc && !desc.configurable) return;
+      Object.defineProperty(window, 'turnstile', {
+        configurable: true,
+        enumerable: desc ? desc.enumerable : true,
+        get() { return current; },
+        set(v) { current = mrdTsWrapApi(v); },
+      });
+    } catch (e) {}
+    // Respaldo si la propiedad no se pudo interceptar: revisar periódicamente durante un rato.
+    let tries = 0;
+    const iv = setInterval(() => {
+      tries++;
+      try { if (window.turnstile) mrdTsWrapApi(window.turnstile); } catch (e) {}
+      if (tries > 120 || (window.turnstile && window.turnstile.__mrdTsWrapped)) clearInterval(iv);
+    }, 250);
+  }
+
+  function mrdTsWatchGate() {
+    // Si la puerta ya está visible pero el widget se renderizó antes de instalar el hook, arrancar vigilancia.
+    for (const slot of MRD_TS_SLOTS) {
+      const box = document.getElementById(slot.box);
+      if (!box) continue;
+      const st = mrdTsGet(slot);
+      if (!st.active && mrdTsVisible(box) && (box.querySelector('iframe') || box.children.length)) mrdTsBegin(st);
+    }
+    const gate = document.getElementById('gate');
+    if (gate && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => {
+        const st = mrdTsState.get('gate-ts');
+        if (gate.hidden && st && st.active) mrdTsStop(st);
+      }).observe(gate, { attributes: true, attributeFilter: ['hidden'] });
+    }
+    const lg = document.getElementById('v-login');
+    if (lg && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => {
+        const st = mrdTsState.get('lg-ts');
+        if (lg.hidden && st && st.active) mrdTsStop(st);
+      }).observe(lg, { attributes: true, attributeFilter: ['hidden'] });
+    }
+  }
+
+  mrdTsInstallHook();
+
+  // Respaldo independiente del hook: el widget de Turnstile se comunica con la página por postMessage
+  // (source 'cloudflare-challenge'). Así detectamos fallo/éxito aunque el widget se haya renderizado
+  // antes de que mrd-nav.js pudiera envolver turnstile.render (microtareas entre <script>).
+  function mrdTsSlotByWidgetId(wid) {
+    if (!wid) return null;
+    const safe = String(wid).replace(/[^\w-]/g, '');
+    if (!safe) return null;
+    for (const slot of MRD_TS_SLOTS) {
+      const box = document.getElementById(slot.box);
+      if (box && box.querySelector('[id^="cf-chl-widget-' + safe + '"]')) return slot;
+    }
+    return null;
+  }
+
+  function mrdTsInstallMessageWatch() {
+    if (typeof window === 'undefined' || window.__mrdTsMsgWatch) return;
+    window.__mrdTsMsgWatch = true;
+    window.addEventListener('message', (ev) => {
+      try {
+        if (!/(^|\.)challenges\.cloudflare\.com$/.test(new URL(ev.origin).hostname)) return;
+        const d = ev.data;
+        if (!d || typeof d !== 'object' || d.source !== 'cloudflare-challenge') return;
+        const event = String(d.event || '');
+        let slot = mrdTsSlotByWidgetId(d.widgetId);
+        if (!slot) slot = MRD_TS_SLOTS.find((s) => mrdTsVisible(document.getElementById(s.box))) || null;
+        if (!slot) return;
+        const st = mrdTsGet(slot);
+        if (d.widgetId && st.widgetId == null) st.widgetId = d.widgetId;
+        if (event === 'init') {
+          if (!st.active || st.verified) mrdTsBegin(st);
+          return;
+        }
+        if (event === 'complete' || event === 'success') { mrdTsVerified(st); return; }
+        if (event === 'interactiveBegin') { st.interactive = true; return; }
+        if (event === 'interactiveEnd') { st.interactive = false; return; }
+        if (event === 'fail' || event === 'error' || event === 'failure' || event === 'reject' || event === 'timeout') {
+          mrdTsOnError(st);
+          return;
+        }
+        if (event === 'expired' || event === 'expire') {
+          st.verified = false;
+          if (!st.active) mrdTsBegin(st);
+        }
+      } catch (e) {}
+    });
+  }
+  mrdTsInstallMessageWatch();
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
