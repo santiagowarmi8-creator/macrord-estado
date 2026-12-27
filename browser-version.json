@@ -1,15 +1,17 @@
 {
   "ok": true,
-  "version": "2.10.5",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.5/MacroRD-Browser-Setup-2.10.5.exe",
-  "sha256": "09f985debd4a827a650c57b3cb5f91886d60193ae09b6903f9671f2474a44116",
-  "sizeBytes": 92528293,
+  "version": "2.10.6",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.6/MacroRD-Browser-Setup-2.10.6.exe",
+  "sha256": "ad027c7caf023f878628e1b3190466d77b9a38e85912ca61fb0d5de539a78e7d",
+  "sizeBytes": 92510915,
   "releaseDate": "2026-12-27",
   "notes": [
-    "Comprobación individual y masiva de proxies por perfil, con timeout real y sin cuelgues",
-    "Plan B: backup y restauración en 1 clic en modo merge, actualizando por id sin duplicados",
-    "La restauración protege el Candado VIP; el modo replace sigue rechazando con VIP_LOCKED",
-    "Al reabrir un perfil tras cerrarlo con X, queda una sola pestaña about:blank",
-    "Importar ZIP, importar backup y restaurar auto-respaldos exigen permiso de edición; el rol Operador queda bloqueado"
+    "Diagnóstico rápido con botones de reparación y reporte para soporte sin tokens ni contraseñas",
+    "Rotar IP de proxies móviles en 1 clic desde el perfil y desde el Gestor de Proxies",
+    "Reparar perfiles bloqueados limpiando bloqueos huérfanos de Chromium sin tocar cookies ni sesiones",
+    "Si esta PC fue desvinculada, se cierra la sesión local sin borrar perfiles, cookies ni datos",
+    "Reapertura sin pestaña duplicada, también para chrome://newtab y URL de inicio repetidas",
+    "Más protección del Candado VIP en proxies, respaldos y papelera",
+    "Permisos de equipo al borrar, limpiar, rotar y exportar proxies en el Gestor de Proxies"
   ]
 }
