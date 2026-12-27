@@ -139,21 +139,20 @@
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand('copy');
+        copied = document.execCommand('copy') !== false;
         ta.remove();
-        copied = true;
       } catch {}
     }
     if (btn && copied) {
       const orig = btn.textContent;
-      btn.textContent = '✓ Copiado';
+      btn.textContent = 'Copiado ✓';
       btn.classList.add('copied');
       setTimeout(() => {
         if (btn.isConnected) {
           btn.textContent = orig;
           btn.classList.remove('copied');
         }
-      }, 1500);
+      }, 1800);
     }
   }
 
@@ -811,6 +810,14 @@
       .mrd-msg.ok{color:#147a3f}
       .mrd-msg.err{color:#b42318}
       .mrd-search{width:100%;padding:9px 12px;border-radius:12px;border:1px solid var(--line,#e6cfc0);margin:0 0 10px;font-size:14px}
+      .mrd-search-wrap{position:relative;margin:0 0 6px}
+      .mrd-search-wrap .mrd-search{margin:0;padding-right:42px;box-sizing:border-box}
+      .mrd-search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;background:#fff3e6;color:#8a4b12;font-size:15px;font-weight:800;cursor:pointer}
+      .mrd-filter-count{margin:6px 0 8px;font-size:12px;color:#7a6456;font-weight:700}
+      .mrd-filter-empty{margin:8px 0 4px;padding:14px;border:1px dashed #e6cfc0;border-radius:12px;text-align:center;color:#7a6456}
+      .mrd-filter-empty p{margin:0 0 8px}
+      #mrd-status-pills{display:flex;gap:6px;flex-wrap:wrap}
+      #mrd-status-pills .mrd-pf-btn{min-height:34px}
       .mrd-subtabs{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
       .mrd-subtab{flex:1;min-width:130px;padding:10px 12px;border-radius:14px;border:2px solid var(--line,#f1dfd3);background:#fff;color:var(--ink,#2b1c12);font-weight:800;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
       .mrd-subtab.on{border-color:#F7A440;background:#fff6ec;color:#b5620c}
@@ -2541,6 +2548,7 @@
       if (f === 'expiring') return isExpiring;
       if (f === 'expired') return isExpired;
       if (f === 'locked') return isLocked;
+      if (f === 'expired_locked') return isExpired || isLocked;
       if (f === 'noplan') return isNoPlan;
       if (f === 'requests') return Boolean(rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending');
       return true;
@@ -2549,14 +2557,18 @@
     const cntExpiring = records.filter((x) => matchStatusFilter(x, 'expiring')).length;
     const cntExpired = records.filter((x) => matchStatusFilter(x, 'expired')).length;
     const cntLocked = records.filter((x) => matchStatusFilter(x, 'locked')).length;
+    const cntExpiredLocked = records.filter((x) => matchStatusFilter(x, 'expired_locked')).length;
     const cntNoPlan = records.filter((x) => matchStatusFilter(x, 'noplan')).length;
 
-    const q = filterVal.trim().toLowerCase();
-    const visible = records.filter((item) => {
-      if (!matchStatusFilter(item, activeStatusFilter)) return false;
-      if (!q) return true;
-      return item.rec.username.toLowerCase().includes(q) || item.rec.uid.toLowerCase().includes(q) || (item.rec.notes || '').toLowerCase().includes(q);
-    });
+    const mrdNorm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const mrdSearchHay = (rec) => mrdNorm([
+      rec.username, rec.email, rec.uid, rec.plan,
+      (PLANS[rec.plan] && PLANS[rec.plan].name) || '',
+      rec.notes,
+    ].join(' '));
+    // La búsqueda por texto se aplica en vivo sobre el DOM (mrdApplyClientSearch),
+    // así al borrar letras reaparecen clientes que el render no habría incluido.
+    const visible = records.filter((item) => matchStatusFilter(item, activeStatusFilter));
 
     const listHtml = visible.length
       ? visible.map(({ rec, st }) => {
@@ -2574,7 +2586,7 @@
             : '<div class="mrd-dev-list" style="color:#7a6456">Sin PCs registradas todavía (se registrará al iniciar sesión).</div>';
 
           return `
-            <div class="mrd-row-card" data-uid="${esc(rec.uid)}">
+            <div class="mrd-row-card" data-uid="${esc(rec.uid)}" data-mrd-search="${esc(mrdSearchHay(rec))}">
               <div class="mrd-row-top">
                 <div>
                   <strong>${esc(rec.username)}</strong>
@@ -2626,7 +2638,9 @@
               ${devsHtml}
             </div>`;
         }).join('')
-      : '<p class="hint">No hay clientes registrados en MacroRD Browser todavía. Aparecen automáticamente al iniciar sesión o puedes agregar uno arriba.</p>';
+      : (records.length
+        ? ''
+        : '<p class="hint">No hay clientes registrados en MacroRD Browser todavía. Aparecen automáticamente al iniciar sesión o puedes agregar uno arriba.</p>');
 
     containerEl.innerHTML = `
       ${subtabsHtml}
@@ -2692,21 +2706,30 @@
 
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <h3 style="margin:0">💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
+          <h3 style="margin:0" id="mrd-clients-count">💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
           <button type="button" id="mrd-export-clients-csv" class="btn ghost sm">📥 Exportar Clientes CSV</button>
         </div>
         <div class="mrd-pay-filters" id="mrd-status-pills">
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'all' ? 'on' : ''}" data-sf="all">Todos (${records.length})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'active' ? 'on' : ''}" data-sf="active">Activos (${cntActive})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expiring' ? 'on' : ''}" data-sf="expiring">Por vencer ≤5d (${cntExpiring})</button>
+          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expired_locked' ? 'on' : ''}" data-sf="expired_locked">Vencidos/Bloqueados (${cntExpiredLocked})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expired' ? 'on' : ''}" data-sf="expired">Vencidos (${cntExpired})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'locked' ? 'on' : ''}" data-sf="locked">Bloqueados (${cntLocked})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'noplan' ? 'on' : ''}" data-sf="noplan">Sin plan (${cntNoPlan})</button>
           ${pendingReqCount > 0 ? '<button type="button" class="mrd-pf-btn ' + (activeStatusFilter === 'requests' ? 'on' : '') + '" data-sf="requests">🔓 Solicitudes PC (' + pendingReqCount + ')</button>' : ''}
         </div>
-        <input type="search" id="mrd-filter" class="mrd-search" placeholder="Buscar cliente por nombre, UID o nota..." value="${esc(filterVal)}">
+        <div class="mrd-search-wrap">
+          <input type="search" id="mrd-filter" class="mrd-search" placeholder="Buscar por correo, nombre, UID o plan..." value="${esc(filterVal)}" autocomplete="off" aria-label="Buscar clientes">
+          <button type="button" id="mrd-filter-clear" class="mrd-search-clear" aria-label="Limpiar búsqueda" ${filterVal ? '' : 'hidden'}>✕</button>
+        </div>
+        <p id="mrd-filter-count" class="mrd-filter-count" aria-live="polite">Mostrando ${visible.length} de ${records.length}</p>
         <p id="mrd-list-msg" class="mrd-msg"></p>
         <div id="mrd-list-body">${listHtml}</div>
+        <div id="mrd-filter-empty" class="mrd-filter-empty" hidden>
+          <p>No hay clientes que coincidan con la búsqueda o el filtro.</p>
+          <button type="button" id="mrd-clear-filters" class="btn ghost sm">Limpiar filtros</button>
+        </div>
       </div>
     `;
 
@@ -2730,14 +2753,8 @@
     const expClientsCsvBtn = containerEl.querySelector('#mrd-export-clients-csv');
     if (expClientsCsvBtn) {
       expClientsCsvBtn.addEventListener('click', () => {
-        const q = ((containerEl.querySelector('#mrd-filter') || {}).value || '').trim().toLowerCase();
-        const rowsSrc = q
-          ? visible.filter(({ rec }) => (
-              String(rec.username || '').toLowerCase().includes(q) ||
-              String(rec.uid || '').toLowerCase().includes(q) ||
-              String(rec.notes || '').toLowerCase().includes(q)
-            ))
-          : visible;
+        const q = mrdNorm(((containerEl.querySelector('#mrd-filter') || {}).value || '').trim());
+        const rowsSrc = q ? visible.filter(({ rec }) => mrdSearchHay(rec).includes(q)) : visible;
         const headers = ['Usuario', 'Correo', 'Plan', 'Estado', 'Perfiles', 'PCs', 'Fecha Vencimiento', 'Días Restantes', 'Notas'];
         const rows = rowsSrc.map(({ rec, st }) => {
           const daysLeft = rec.subEnd ? Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) : '';
@@ -2782,15 +2799,43 @@
       });
     });
 
-    containerEl.querySelector('#mrd-filter').addEventListener('input', mrdFilterHandler);
-    function mrdFilterHandler(e) {
-      const val = e.target.value.trim().toLowerCase();
-      containerEl.querySelectorAll('.mrd-row-card').forEach((card) => {
-        const txt = card.textContent.toLowerCase();
-        card.hidden = Boolean(val && !txt.includes(val));
+    const mrdNormLive = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    function mrdApplyClientSearch() {
+      const inp = containerEl.querySelector('#mrd-filter');
+      if (!inp) return;
+      const val = mrdNormLive(inp.value.trim());
+      let shown = 0;
+      const cards = containerEl.querySelectorAll('#mrd-list-body .mrd-row-card');
+      cards.forEach((card) => {
+        const hay = card.getAttribute('data-mrd-search') || mrdNormLive(card.textContent);
+        const hide = Boolean(val && !hay.includes(val));
+        card.hidden = hide;
+        if (!hide) shown += 1;
+      });
+      const clearBtn = containerEl.querySelector('#mrd-filter-clear');
+      if (clearBtn) clearBtn.hidden = !inp.value;
+      const countEl = containerEl.querySelector('#mrd-filter-count');
+      if (countEl) countEl.textContent = 'Mostrando ' + shown + ' de ' + records.length;
+      const head = containerEl.querySelector('#mrd-clients-count');
+      if (head) head.textContent = '💻 Clientes y control de PCs (' + shown + ' de ' + records.length + ')';
+      const empty = containerEl.querySelector('#mrd-filter-empty');
+      if (empty) empty.hidden = !(records.length > 0 && shown === 0);
+    }
+    containerEl.querySelector('#mrd-filter').addEventListener('input', mrdApplyClientSearch);
+    const clearSearchBtn = containerEl.querySelector('#mrd-filter-clear');
+    if (clearSearchBtn) {
+      clearSearchBtn.addEventListener('click', () => {
+        const inp = containerEl.querySelector('#mrd-filter');
+        inp.value = '';
+        mrdApplyClientSearch();
+        inp.focus();
       });
     }
-    if (filterVal) mrdFilterHandler({ target: containerEl.querySelector('#mrd-filter') });
+    const clearFiltersBtn = containerEl.querySelector('#mrd-clear-filters');
+    if (clearFiltersBtn) {
+      clearFiltersBtn.addEventListener('click', () => reload({ _filter: '', _statusFilter: 'all' }));
+    }
+    mrdApplyClientSearch();
 
     containerEl.querySelector('#mrd-cfg-save').addEventListener('click', async () => {
       try {
@@ -3111,7 +3156,8 @@
       '.mrd-bank-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #f3e4d8;font-size:14px}',
       '.mrd-bank-row:last-child{border-bottom:0}',
       '.mrd-bank-row small{color:#7a6456;font-size:12px;display:block}',
-      '.mrd-copy-btn{border:1px solid #F7A440;background:#fff;color:#b5620c;border-radius:10px;padding:5px 10px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}',
+      '.mrd-copy-btn{border:1px solid #F7A440;background:#fff;color:#b5620c;border-radius:10px;padding:6px 12px;min-height:36px;min-width:92px;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;flex:0 0 auto;touch-action:manipulation}',
+      '.mrd-bank-row>div{min-width:0;overflow-wrap:anywhere}',
       '.mrd-copy-btn.copied{background:#147a3f;border-color:#147a3f;color:#fff}',
       '.mrd-upload-box{border:2px dashed #e6c6ae;background:#fffaf6;border-radius:16px;padding:14px;text-align:center;margin:0 0 12px;cursor:pointer;display:block}',
       '.mrd-upload-box input{display:none}',
@@ -4062,12 +4108,12 @@
             </div>
             <div class="mrd-bank-row">
               <div><small>Número de cuenta</small><b style="font-family:ui-monospace,monospace;font-size:15px">${esc(bank.accountNumber)}</b></div>
-              <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.accountNumber)}">Copiar</button>
+              <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.accountNumber)}" aria-label="Copiar número de cuenta">📋 Copiar</button>
             </div>
             ${bank.cedula ? `
               <div class="mrd-bank-row">
                 <div><small>Cédula</small><b style="font-family:ui-monospace,monospace;font-size:15px">${esc(bank.cedula)}</b></div>
-                <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.cedula)}">Copiar</button>
+                <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.cedula)}" aria-label="Copiar cédula">📋 Copiar</button>
               </div>
             ` : ''}
           </div>
