@@ -1,14 +1,15 @@
 {
   "ok": true,
-  "version": "2.10.3",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.3/MacroRD-Browser-Setup-2.10.3.exe",
-  "sha256": "71b10b88a96e6a16c2d244696299d2fbd70c61d400c88d4b2ae8d77401313e43",
-  "sizeBytes": 92438288,
-  "releaseDate": "2026-12-26",
+  "version": "2.10.4",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.4/MacroRD-Browser-Setup-2.10.4.exe",
+  "sha256": "13062e92388abd3d5f9e8bf25ef28c6b69f77148ab7b6bbba1fd78e154c2f17d",
+  "sizeBytes": 92456373,
+  "releaseDate": "2026-12-27",
   "notes": [
-    "Licencias sin duplicados ni pérdidas: reintento automático al vincular licencias en línea e intercambio atómico para evitar licencias repetidas entre perfiles",
-    "Puente de proxy más resistente: hasta 3 reintentos automáticos con pausas breves ante microcortes pasajeros de proxy (HTTP, HTTPS y SOCKS5)",
-    "Tamaño de ventana cómodo y memoria por perfil: los perfiles nuevos abren centrados a un tamaño adaptado a tu pantalla y cada perfil recuerda su último tamaño y posición al volver a abrir",
-    "Bot interno sin falsas pausas por microcortes: el aviso «La proxy se cayó» solo pausa las subidas tras 50 minutos de fallo continuo, recuperándose en silencio si la proxy vuelve antes"
+    "Cierre automático del perfil al cerrar la ventana con X, aunque el bot deje abierta su ventana auxiliar",
+    "Cada perfil recupera su último tamaño y posición (windowBounds) al reabrirse, sin el aviso «Restore pages?»",
+    "Puente de proxy más resistente: no reintenta un handshake TLS caído y rechaza cuerpos de más de 16 MB",
+    "Se conserva el parche del bot interno ante microcortes de proxy; cerrar con X ya no deja la sesión del bot colgada",
+    "Aviso ámbar honesto cuando el perfil usa un sistema distinto al del equipo: no hay aislamiento nativo de fuentes cross-OS"
   ]
 }
