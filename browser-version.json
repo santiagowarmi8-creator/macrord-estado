@@ -1,15 +1,15 @@
 {
   "ok": true,
-  "version": "2.10.4",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.4/MacroRD-Browser-Setup-2.10.4.exe",
-  "sha256": "13062e92388abd3d5f9e8bf25ef28c6b69f77148ab7b6bbba1fd78e154c2f17d",
-  "sizeBytes": 92456373,
+  "version": "2.10.5",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.5/MacroRD-Browser-Setup-2.10.5.exe",
+  "sha256": "09f985debd4a827a650c57b3cb5f91886d60193ae09b6903f9671f2474a44116",
+  "sizeBytes": 92528293,
   "releaseDate": "2026-12-27",
   "notes": [
-    "Cierre automático del perfil al cerrar la ventana con X, aunque el bot deje abierta su ventana auxiliar",
-    "Cada perfil recupera su último tamaño y posición (windowBounds) al reabrirse, sin el aviso «Restore pages?»",
-    "Puente de proxy más resistente: no reintenta un handshake TLS caído y rechaza cuerpos de más de 16 MB",
-    "Se conserva el parche del bot interno ante microcortes de proxy; cerrar con X ya no deja la sesión del bot colgada",
-    "Aviso ámbar honesto cuando el perfil usa un sistema distinto al del equipo: no hay aislamiento nativo de fuentes cross-OS"
+    "Comprobación individual y masiva de proxies por perfil, con timeout real y sin cuelgues",
+    "Plan B: backup y restauración en 1 clic en modo merge, actualizando por id sin duplicados",
+    "La restauración protege el Candado VIP; el modo replace sigue rechazando con VIP_LOCKED",
+    "Al reabrir un perfil tras cerrarlo con X, queda una sola pestaña about:blank",
+    "Importar ZIP, importar backup y restaurar auto-respaldos exigen permiso de edición; el rol Operador queda bloqueado"
   ]
 }
