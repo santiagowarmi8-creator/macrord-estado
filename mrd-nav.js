@@ -524,7 +524,7 @@
 
   async function fetchMyTeam(at) {
     if (!at) throw new Error('Inicia sesión para ver tu equipo.');
-    const res = await fetch(getWorkerBase() + '/mrd/teams/me?at=' + encodeURIComponent(at), {
+    const res = await fetch(getWorkerBase() + '/mrd/teams/me', {
       method: 'GET',
       headers: { Authorization: 'Bearer ' + at },
     });
@@ -544,7 +544,7 @@
 
   async function fetchMyTelemetry(at) {
     if (!at) throw new Error('Inicia sesión para ver tus perfiles en vivo.');
-    const res = await fetch(getWorkerBase() + '/mrd/telemetry/me?at=' + encodeURIComponent(at), {
+    const res = await fetch(getWorkerBase() + '/mrd/telemetry/me', {
       method: 'GET',
       headers: { Authorization: 'Bearer ' + at },
     });
