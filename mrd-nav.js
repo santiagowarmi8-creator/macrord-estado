@@ -144,12 +144,16 @@
       } catch {}
     }
     if (btn && copied) {
-      const orig = btn.innerHTML;
+      // El original se guarda una sola vez: un segundo clic mientras dice
+      // "Copiado ✓" no debe guardar ese texto como si fuera el original.
+      if (btn.dataset.origHtml == null) btn.dataset.origHtml = btn.innerHTML;
       btn.textContent = 'Copiado ✓';
       btn.classList.add('copied');
-      setTimeout(() => {
-        if (btn.isConnected) {
-          btn.innerHTML = orig;
+      if (btn._mrdCopyTimer) clearTimeout(btn._mrdCopyTimer);
+      btn._mrdCopyTimer = setTimeout(() => {
+        btn._mrdCopyTimer = null;
+        if (btn.isConnected && btn.dataset.origHtml != null) {
+          btn.innerHTML = btn.dataset.origHtml;
           btn.classList.remove('copied');
         }
       }, 1800);
@@ -390,6 +394,13 @@
       return '"' + s.replace(/"/g, '""') + '"';
     }
     return s;
+  }
+
+  // Anti CSV-formula-injection: neutraliza celdas que Excel/Sheets ejecutarían como fórmula.
+  function mrdCsvCell(val) {
+    let s = val == null ? '' : String(val);
+    if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
   }
 
   function buildCsvString(headers, rows) {
@@ -818,6 +829,21 @@
       .mrd-filter-empty{margin:8px 0 4px;padding:14px;border:1px dashed #e6cfc0;border-radius:12px;text-align:center;color:#7a6456}
       .mrd-filter-empty p{margin:0 0 8px}
       #mrd-status-pills{display:flex;gap:6px;flex-wrap:wrap}
+      .mrd-admin-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 12px}
+      .mrd-akpi{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:10px 9px;border-radius:14px;border:1.5px solid var(--line,#f1dfd3);background:var(--card,#fff);color:var(--ink,#2b1c12);text-align:left;cursor:pointer;font:inherit;transition:border-color .15s,box-shadow .15s}
+      .mrd-akpi:hover{border-color:#F7A440}
+      .mrd-akpi:focus-visible{outline:3px solid #f7c58a;outline-offset:2px}
+      .mrd-akpi-top{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+      .mrd-akpi-ico{display:inline-flex;flex:0 0 auto}
+      .mrd-akpi-label{font-size:12px;font-weight:700;color:#5b463a;line-height:1.2;overflow-wrap:break-word;hyphens:manual}
+      .mrd-akpi-num{font-size:22px;line-height:1.1;font-weight:800}
+      .mrd-akpi-ok .mrd-akpi-ico,.mrd-akpi-ok .mrd-akpi-num{color:#147a3f}
+      .mrd-akpi-warn .mrd-akpi-ico,.mrd-akpi-warn .mrd-akpi-num{color:#a15c00}
+      .mrd-akpi-bad .mrd-akpi-ico,.mrd-akpi-bad .mrd-akpi-num{color:#b42318}
+      .mrd-akpi-pay .mrd-akpi-ico,.mrd-akpi-pay .mrd-akpi-num{color:#b5620c}
+      .mrd-akpi[aria-pressed="true"]{border-color:#F7A440;background:#fff6ec;box-shadow:0 0 0 2px rgba(247,164,64,.35) inset}
+      .mrd-export-csv-btn{display:inline-flex;align-items:center;gap:6px}
+      @media (max-width:640px){.mrd-admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.mrd-akpi{padding:9px 10px}.mrd-akpi-num{font-size:20px}}
       #mrd-status-pills .mrd-pf-btn{min-height:34px}
       .mrd-subtabs{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}
       .mrd-subtab{flex:1;min-width:130px;padding:10px 12px;border-radius:14px;border:2px solid var(--line,#f1dfd3);background:#fff;color:var(--ink,#2b1c12);font-weight:800;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
@@ -2705,10 +2731,16 @@
         <p id="mrd-add-msg" class="mrd-msg"></p>
       </div>
 
+        <div class="mrd-admin-kpis" id="mrd-admin-kpis" role="group" aria-label="Resumen rápido de clientes">
+          <button type="button" class="mrd-akpi mrd-akpi-ok" data-mrd-akpi="active" aria-pressed="${activeStatusFilter === 'active' ? 'true' : 'false'}" aria-label="Ver clientes activos"><span class="mrd-akpi-top"><span class="mrd-akpi-ico"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 12.5l2.6 2.6L16 9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mrd-akpi-label">Activos</span></span><b class="mrd-akpi-num">${cntActive}</b></button>
+          <button type="button" class="mrd-akpi mrd-akpi-warn" data-mrd-akpi="expiring" aria-pressed="${activeStatusFilter === 'expiring' ? 'true' : 'false'}" aria-label="Ver clientes por vencer en 5 días o menos"><span class="mrd-akpi-top"><span class="mrd-akpi-ico"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="mrd-akpi-label">Por vencer ≤5d</span></span><b class="mrd-akpi-num">${cntExpiring}</b></button>
+          <button type="button" class="mrd-akpi mrd-akpi-bad" data-mrd-akpi="expired_locked" aria-pressed="${activeStatusFilter === 'expired_locked' ? 'true' : 'false'}" aria-label="Ver clientes vencidos o bloqueados"><span class="mrd-akpi-top"><span class="mrd-akpi-ico"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="mrd-akpi-label">Vencidos/<wbr>Bloqueados</span></span><b class="mrd-akpi-num">${cntExpiredLocked}</b></button>
+          <button type="button" class="mrd-akpi mrd-akpi-pay" data-mrd-akpi="payments" aria-pressed="${false ? 'true' : 'false'}" aria-label="Abrir pagos pendientes"><span class="mrd-akpi-top"><span class="mrd-akpi-ico"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18" stroke="currentColor" stroke-width="2"/><path d="M7 14.5h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><span class="mrd-akpi-label">Pagos pendientes</span></span><b class="mrd-akpi-num">${pendingCount}</b></button>
+        </div>
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
           <h3 style="margin:0" id="mrd-clients-count">💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
-          <button type="button" id="mrd-export-clients-csv" class="btn ghost sm">📥 Exportar Clientes CSV</button>
+          <button type="button" id="mrd-export-clients-csv" class="btn ghost sm mrd-export-csv-btn" title="Descarga en CSV los clientes que se ven ahora (según filtro y búsqueda)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="mrd-export-clients-csv-label">Exportar CSV</span></button>
         </div>
         <div class="mrd-pay-filters" id="mrd-status-pills">
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'all' ? 'on' : ''}" data-sf="all">Todos (${records.length})</button>
@@ -2747,6 +2779,14 @@
     containerEl.querySelectorAll('#mrd-status-pills [data-sf]').forEach((b) => {
       b.addEventListener('click', () => reload({ _statusFilter: b.getAttribute('data-sf') }));
     });
+    containerEl.querySelectorAll('#mrd-admin-kpis [data-mrd-akpi]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const k = b.getAttribute('data-mrd-akpi');
+        if (k === 'payments') { reload({ _subtab: 'payments', _payFilter: 'pending' }); return; }
+        // Segundo clic sobre la misma tarjeta vuelve a "Todos".
+        reload({ _statusFilter: activeStatusFilter === k ? 'all' : k });
+      });
+    });
     const jumpPayBtn = containerEl.querySelector('#mrd-jump-pending-pays');
     if (jumpPayBtn) jumpPayBtn.addEventListener('click', () => reload({ _subtab: 'payments', _payFilter: 'pending' }));
     containerEl.querySelector('#mrd-refresh').addEventListener('click', () => reload());
@@ -2756,22 +2796,17 @@
       expClientsCsvBtn.addEventListener('click', () => {
         const q = mrdNorm(((containerEl.querySelector('#mrd-filter') || {}).value || '').trim());
         const rowsSrc = q ? visible.filter(({ rec }) => mrdSearchHay(rec).includes(q)) : visible;
-        const headers = ['Usuario', 'Correo', 'Plan', 'Estado', 'Perfiles', 'PCs', 'Fecha Vencimiento', 'Días Restantes', 'Notas'];
-        const rows = rowsSrc.map(({ rec, st }) => {
-          const daysLeft = rec.subEnd ? Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) : '';
-          return [
-            rec.username || '',
-            rec.email || '',
-            (PLANS[rec.plan] && PLANS[rec.plan].name) || rec.plan || '',
-            st.label || '',
-            rec.maxProfiles || ((PLANS[rec.plan] && PLANS[rec.plan].max) || ''),
-            (rec.devices ? rec.devices.length : 0) + '/' + (rec.maxDevices || 1),
-            rec.subEnd ? fmtDateShort(rec.subEnd) : '',
-            daysLeft,
-            rec.notes || '',
-          ];
-        });
-        const csv = buildCsvString(headers, rows);
+        const headers = ['correo', 'nombre', 'plan', 'estado', 'vencimiento', 'dispositivos', 'perfiles'];
+        const rows = rowsSrc.map(({ rec, st }) => [
+          rec.email || '',
+          rec.username || '',
+          (PLANS[rec.plan] && PLANS[rec.plan].name) || rec.plan || '',
+          st.label || '',
+          rec.subEnd ? fmtDateShort(rec.subEnd) : '',
+          (rec.devices ? rec.devices.length : 0) + '/' + (rec.maxDevices || 1),
+          rec.maxProfiles || ((PLANS[rec.plan] && PLANS[rec.plan].max) || ''),
+        ]);
+        const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(mrdCsvCell).join(',')).join('\r\n');
         downloadCsvFile('macrord-clientes-' + new Date().toISOString().slice(0, 10) + '.csv', csv);
         setMsg('#mrd-list-msg', 'CSV exportado (' + rowsSrc.length + ' clientes).', true);
       });
@@ -2821,6 +2856,13 @@
       if (head) head.textContent = '💻 Clientes y control de PCs (' + shown + ' de ' + records.length + ')';
       const empty = containerEl.querySelector('#mrd-filter-empty');
       if (empty) empty.hidden = !(records.length > 0 && shown === 0);
+      const expLbl = containerEl.querySelector('#mrd-export-clients-csv-label');
+      if (expLbl) {
+        const filtered = Boolean(val) || activeStatusFilter !== 'all';
+        expLbl.textContent = filtered ? ('Exportar CSV (' + shown + ')') : 'Exportar CSV';
+        const eb = containerEl.querySelector('#mrd-export-clients-csv');
+        if (eb) eb.setAttribute('aria-label', filtered ? ('Exportar CSV: ' + shown + ' clientes filtrados') : ('Exportar CSV: todos los clientes (' + shown + ')'));
+      }
     }
     containerEl.querySelector('#mrd-filter').addEventListener('input', mrdApplyClientSearch);
     const clearSearchBtn = containerEl.querySelector('#mrd-filter-clear');
