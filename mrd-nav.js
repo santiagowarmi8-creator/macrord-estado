@@ -5015,25 +5015,43 @@
   function mrdTsInstallHook() {
     if (typeof window === 'undefined' || window.__mrdTsHookInstalled) return;
     window.__mrdTsHookInstalled = true;
-    let current = window.turnstile;
-    if (current) mrdTsWrapApi(current);
+    // MB-9: 100% no invasivo. NUNCA se define ni se escribe la propiedad 'turnstile' en window
+    // (nada de Object.defineProperty(window, 'turnstile', ...)): si existiera antes de que cargue
+    // api.js, Cloudflare detecta 'turnstile' in window, aborta ("Turnstile already has been loaded")
+    // y deja window.turnstile === undefined. Solo observamos y envolvemos render cuando la API real existe.
+    const MRD_TS_POLL_MS = 30;
+    const MRD_TS_POLL_MAX_MS = 15000;
+    let iv = null;
+    let tStop = null;
+    const cleanup = () => {
+      if (iv) { clearInterval(iv); iv = null; }
+      if (tStop) { clearTimeout(tStop); tStop = null; }
+    };
+    const tryWrap = () => {
+      try {
+        // Lectura pura: 'in' no crea la propiedad.
+        if (!('turnstile' in window)) return false;
+        const ts = window.turnstile;
+        if (!ts || (typeof ts !== 'object' && typeof ts !== 'function') || typeof ts.render !== 'function') return false;
+        mrdTsWrapApi(ts);
+        if (ts.__mrdTsWrapped) { cleanup(); return true; }
+      } catch (e) {}
+      return false;
+    };
+    if (tryWrap()) return;
+    iv = setInterval(tryWrap, MRD_TS_POLL_MS);
+    tStop = setTimeout(cleanup, MRD_TS_POLL_MAX_MS);
+    // En cuanto termina de cargar el <script> de Turnstile, envolver de inmediato (antes del siguiente render).
     try {
-      const desc = Object.getOwnPropertyDescriptor(window, 'turnstile');
-      if (desc && !desc.configurable) return;
-      Object.defineProperty(window, 'turnstile', {
-        configurable: true,
-        enumerable: desc ? desc.enumerable : true,
-        get() { return current; },
-        set(v) { current = mrdTsWrapApi(v); },
-      });
+      document.addEventListener('load', (ev) => {
+        const t = ev && ev.target;
+        if (t && t.tagName === 'SCRIPT' && /challenges\.cloudflare\.com\/turnstile\//.test(String(t.src || ''))) tryWrap();
+      }, true);
     } catch (e) {}
-    // Respaldo si la propiedad no se pudo interceptar: revisar periódicamente durante un rato.
-    let tries = 0;
-    const iv = setInterval(() => {
-      tries++;
-      try { if (window.turnstile) mrdTsWrapApi(window.turnstile); } catch (e) {}
-      if (tries > 120 || (window.turnstile && window.turnstile.__mrdTsWrapped)) clearInterval(iv);
-    }, 250);
+    try {
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tryWrap, { once: true });
+      window.addEventListener('load', tryWrap, { once: true });
+    } catch (e) {}
   }
 
   function mrdTsWatchGate() {
