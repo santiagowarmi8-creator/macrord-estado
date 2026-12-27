@@ -144,12 +144,12 @@
       } catch {}
     }
     if (btn && copied) {
-      const orig = btn.textContent;
+      const orig = btn.innerHTML;
       btn.textContent = 'Copiado ✓';
       btn.classList.add('copied');
       setTimeout(() => {
         if (btn.isConnected) {
-          btn.textContent = orig;
+          btn.innerHTML = orig;
           btn.classList.remove('copied');
         }
       }, 1800);
@@ -812,6 +812,7 @@
       .mrd-search{width:100%;padding:9px 12px;border-radius:12px;border:1px solid var(--line,#e6cfc0);margin:0 0 10px;font-size:14px}
       .mrd-search-wrap{position:relative;margin:0 0 6px}
       .mrd-search-wrap .mrd-search{margin:0;padding-right:42px;box-sizing:border-box}
+      #mrd-filter::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
       .mrd-search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:8px;background:#fff3e6;color:#8a4b12;font-size:15px;font-weight:800;cursor:pointer}
       .mrd-filter-count{margin:6px 0 8px;font-size:12px;color:#7a6456;font-weight:700}
       .mrd-filter-empty{margin:8px 0 4px;padding:14px;border:1px dashed #e6cfc0;border-radius:12px;text-align:center;color:#7a6456}
@@ -3158,6 +3159,8 @@
       '.mrd-bank-row small{color:#7a6456;font-size:12px;display:block}',
       '.mrd-copy-btn{border:1px solid #F7A440;background:#fff;color:#b5620c;border-radius:10px;padding:6px 12px;min-height:36px;min-width:92px;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;flex:0 0 auto;touch-action:manipulation}',
       '.mrd-bank-row>div{min-width:0;overflow-wrap:anywhere}',
+      '.mrd-copy-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px}',
+      '.mrd-copy-ico{flex:0 0 auto}',
       '.mrd-copy-btn.copied{background:#147a3f;border-color:#147a3f;color:#fff}',
       '.mrd-upload-box{border:2px dashed #e6c6ae;background:#fffaf6;border-radius:16px;padding:14px;text-align:center;margin:0 0 12px;cursor:pointer;display:block}',
       '.mrd-upload-box input{display:none}',
@@ -4108,12 +4111,12 @@
             </div>
             <div class="mrd-bank-row">
               <div><small>Número de cuenta</small><b style="font-family:ui-monospace,monospace;font-size:15px">${esc(bank.accountNumber)}</b></div>
-              <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.accountNumber)}" aria-label="Copiar número de cuenta">📋 Copiar</button>
+              <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.accountNumber)}" aria-label="Copiar número de cuenta"><svg class="mrd-copy-ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg> Copiar</button>
             </div>
             ${bank.cedula ? `
               <div class="mrd-bank-row">
                 <div><small>Cédula</small><b style="font-family:ui-monospace,monospace;font-size:15px">${esc(bank.cedula)}</b></div>
-                <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.cedula)}" aria-label="Copiar cédula">📋 Copiar</button>
+                <button type="button" class="mrd-copy-btn" data-copy="${esc(bank.cedula)}" aria-label="Copiar cédula"><svg class="mrd-copy-ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg> Copiar</button>
               </div>
             ` : ''}
           </div>
