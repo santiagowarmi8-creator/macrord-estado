@@ -603,11 +603,27 @@
   }
 
   // Última versión de MacroRD Browser: Worker /mrd/browser/latest (GET) con fallback a ghostdr.app/browser-version.json
+  // MEDIO-1: solo instaladores https sin credenciales ni puerto en ghostdr.app,
+  // o en github.com bajo /santiagowarmi8-creator/macrord-estado/releases/download/.
+  function mrdSafeInstallerUrl(raw) {
+    const str = String(raw || '').trim();
+    if (!str || str.length > 500 || typeof URL !== 'function') return '';
+    let u;
+    try { u = new URL(str); } catch { return ''; }
+    if (u.protocol !== 'https:') return '';
+    if (u.username || u.password || u.port) return '';
+    const host = String(u.hostname || '').toLowerCase();
+    const ghPrefix = '/santiagowarmi8-creator/macrord-estado/releases/download/';
+    if (host === 'ghostdr.app') return str;
+    if (host === 'github.com' && u.pathname.startsWith(ghPrefix) && u.pathname.length > ghPrefix.length) return str;
+    return '';
+  }
+
   function mrdNormRelease(d, source) {
     if (!d || typeof d !== 'object') return null;
     const version = String(d.version || '').trim().replace(/^v/i, '');
-    const url = String(d.installerUrl || d.url || '').trim();
-    if (!version || !/^https:\/\//i.test(url)) return null;
+    const url = mrdSafeInstallerUrl(d.installerUrl || d.url);
+    if (!version || !url) return null;
     let notes = [];
     const rawNotes = d.notes != null && d.notes !== '' ? d.notes : d.changelog;
     if (Array.isArray(rawNotes)) notes = rawNotes.map((n) => String(n || '').trim().replace(/^[-*•]\s*/, '')).filter(Boolean);
@@ -2910,6 +2926,9 @@
     mrdApplyClientSearch();
 
     containerEl.querySelector('#mrd-cfg-save').addEventListener('click', async () => {
+      const cfgMaxRaw = String(containerEl.querySelector('#mrd-cfg-maxdev').value).trim();
+      const cfgMax = Number(cfgMaxRaw);
+      if (!cfgMaxRaw || !Number.isInteger(cfgMax) || cfgMax < 1 || cfgMax > 50) { setMsg('#mrd-cfg-msg', 'El límite de PCs por defecto debe ser un número entero entre 1 y 50.', false); return; }
       try {
         setMsg('#mrd-cfg-msg', 'Guardando...', true);
         await callMrdAdmin(authOpt, {
@@ -2918,7 +2937,7 @@
             broadcastMessage: containerEl.querySelector('#mrd-cfg-broadcast').value.trim(),
             renewUrl: containerEl.querySelector('#mrd-cfg-renew').value.trim(),
             minAppVersion: containerEl.querySelector('#mrd-cfg-minver').value.trim() || '2.0.0',
-            defaultMaxDevices: Math.max(1, Number(containerEl.querySelector('#mrd-cfg-maxdev').value) || 1),
+            defaultMaxDevices: Number(String(containerEl.querySelector('#mrd-cfg-maxdev').value).trim()),
           },
         });
         setMsg('#mrd-cfg-msg', 'Configuración global guardada.', true);
@@ -2932,7 +2951,10 @@
       const uid = containerEl.querySelector('#mrd-add-uid').value.trim() || username;
       const plan = containerEl.querySelector('#mrd-add-plan').value;
       const days = Math.max(1, Number(containerEl.querySelector('#mrd-add-days').value) || 30);
-      const maxDevices = Math.max(1, Number(containerEl.querySelector('#mrd-add-maxdev').value) || 1);
+      const addMaxRaw = String(containerEl.querySelector('#mrd-add-maxdev').value).trim();
+      const maxDevices = Number(addMaxRaw);
+      if (!addMaxRaw) { setMsg('#mrd-add-msg', 'El límite de PCs debe ser un número entero entre 1 y 50.', false); return; }
+      if (!Number.isInteger(maxDevices) || maxDevices < 1 || maxDevices > 50) { setMsg('#mrd-add-msg', 'El límite de PCs debe ser un número entero entre 1 y 50.', false); return; }
       if (!uid) { setMsg('#mrd-add-msg', 'Escribe el usuario o UID.', false); return; }
       try {
         setMsg('#mrd-add-msg', 'Guardando cliente...', true);
@@ -3049,7 +3071,7 @@
       btn.addEventListener('click', async () => {
         const ok = await mrdConfirmDialog({
           title: 'Desvincular PC',
-          html: 'Se desvinculará la PC <b>' + esc(btn.dataset.name || btn.dataset.dev) + '</b> de <b>' + esc(nameOf(btn.dataset.uid)) + '</b>. Las demás PCs registradas no se tocan. Esa PC podrá volver a registrarse al iniciar sesión si hay cupo.',
+          html: 'Se desvinculará la PC <b>' + esc(btn.dataset.name || btn.dataset.dev) + '</b> de <b>' + esc(nameOf(btn.dataset.uid)) + '</b>. Las demás PCs registradas y sus sesiones no se tocan. Esa PC queda bloqueada mientras siga con la sesión actual: no se vuelve a registrar sola y el servidor rechaza sus peticiones. Solo podrá volver a usarse si el cliente cierra sesión e inicia sesión de nuevo en esa PC, y hay cupo.',
           okLabel: 'Desvincular',
           danger: true,
         });
@@ -4913,6 +4935,7 @@
     csvEscapeCell,
     buildCsvString,
     mrdCsvCell,
+    mrdSafeInstallerUrl,
     renderAnnouncementBannerHtml,
   };
 
