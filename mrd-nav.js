@@ -2683,16 +2683,23 @@
                   <option value="premium" ${rec.plan === 'premium' ? 'selected' : ''}>Premium (40 · $100)</option>
                 </select>
                 <button type="button" class="btn main sm mrd-btn-apply-plan" data-uid="${esc(rec.uid)}">Activar / Cambiar plan</button>
-                <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="7">+7d</button>
                 <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="30">Renovar +30 días</button>
-                <button type="button" class="btn ghost sm mrd-btn-reset-devs" data-uid="${esc(rec.uid)}" title="Borrar todas las PCs registradas y cerrar sesiones remotas">Liberar todas las PCs</button>
-                <button type="button" class="btn ${rec.locked ? 'main' : 'danger'} sm mrd-btn-lock" data-uid="${esc(rec.uid)}" data-lock="${rec.locked ? '0' : '1'}">${rec.locked ? 'Desbloquear' : 'Bloquear'}</button>
-                ${rec.disabled
-                  ? '<button type="button" class="btn main sm mrd-btn-unrevoke" data-uid="' + esc(rec.uid) + '">Reactivar acceso</button>'
-                  : '<button type="button" class="btn ghost sm mrd-btn-revoke" data-uid="' + esc(rec.uid) + '">Revocar</button>'}
-                <button type="button" class="btn ghost sm mrd-btn-client-lics" data-uid="${esc(rec.uid)}">🔑 Licencias MRL</button>
                 <button type="button" class="btn ghost sm mrd-btn-client-detail" data-uid="${esc(rec.uid)}">📝 Notas y Pagos</button>
-                ${rec.subEnd && Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) <= 7 ? '<button type="button" class="btn ghost sm mrd-btn-send-reminder" data-uid="' + esc(rec.uid) + '" data-email="' + esc(rec.email || '') + '">📧 Recordatorio</button>' : ''}
+                <details class="mrd-more" data-uid="${esc(rec.uid)}"${(rec.locked || rec.disabled) ? ' open' : ''}>
+                  <summary class="btn ghost sm mrd-more-btn" aria-label="Más acciones para ${esc(rec.username)}">Más <span class="mrd-more-caret" aria-hidden="true">▾</span></summary>
+                  <div class="mrd-more-body" role="group" aria-label="Más acciones">
+                    <button type="button" class="btn ghost sm mrd-btn-renew" data-uid="${esc(rec.uid)}" data-days="7">+7d</button>
+                    <button type="button" class="btn ghost sm mrd-btn-client-lics" data-uid="${esc(rec.uid)}">🔑 Licencias MRL</button>
+                    ${rec.subEnd && Math.ceil((Number(rec.subEnd) - nowMs) / 86400000) <= 7 ? '<button type="button" class="btn ghost sm mrd-btn-send-reminder" data-uid="' + esc(rec.uid) + '" data-email="' + esc(rec.email || '') + '">📧 Recordatorio</button>' : ''}
+                    <button type="button" class="btn ghost sm mrd-btn-reset-devs" data-uid="${esc(rec.uid)}" title="Borrar todas las PCs registradas y cerrar sesiones remotas">Liberar todas las PCs</button>
+                    <div class="mrd-more-danger">
+                    <button type="button" class="btn ${rec.locked ? 'main' : 'danger'} sm mrd-btn-lock" data-uid="${esc(rec.uid)}" data-lock="${rec.locked ? '0' : '1'}">${rec.locked ? 'Desbloquear' : 'Bloquear'}</button>
+                    ${rec.disabled
+                      ? '<button type="button" class="btn main sm mrd-btn-unrevoke" data-uid="' + esc(rec.uid) + '">Reactivar acceso</button>'
+                      : '<button type="button" class="btn ghost sm mrd-btn-revoke" data-uid="' + esc(rec.uid) + '">Revocar</button>'}
+                    </div>
+                  </div>
+                </details>
               </div>
               ${rec.notes ? '<div class="mrd-note-box"><b>📝 Nota:</b> ' + esc(rec.notes) + '</div>' : ''}
               ${rec.deviceResetRequest && rec.deviceResetRequest.status === 'pending' ? `
@@ -2787,11 +2794,8 @@
           <h3 style="margin:0" id="mrd-clients-count">💻 Clientes y control de PCs (${visible.length} de ${records.length})</h3>
           <button type="button" id="mrd-export-clients-csv" class="btn ghost sm mrd-export-csv-btn" title="Descarga en CSV los clientes que se ven ahora (según filtro y búsqueda)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="mrd-export-clients-csv-label">Exportar CSV</span></button>
         </div>
-        <div class="mrd-pay-filters" id="mrd-status-pills">
+        <div class="mrd-pay-filters" id="mrd-status-pills" aria-label="Otros filtros de clientes">
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'all' ? 'on' : ''}" data-sf="all">Todos (${records.length})</button>
-          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'active' ? 'on' : ''}" data-sf="active">Activos (${cntActive})</button>
-          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expiring' ? 'on' : ''}" data-sf="expiring">Por vencer ≤5d (${cntExpiring})</button>
-          <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expired_locked' ? 'on' : ''}" data-sf="expired_locked">Vencidos/Bloqueados (${cntExpiredLocked})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'expired' ? 'on' : ''}" data-sf="expired">Vencidos (${cntExpired})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'locked' ? 'on' : ''}" data-sf="locked">Bloqueados (${cntLocked})</button>
           <button type="button" class="mrd-pf-btn ${activeStatusFilter === 'noplan' ? 'on' : ''}" data-sf="noplan">Sin plan (${cntNoPlan})</button>
@@ -3238,6 +3242,19 @@
       '#mrd-client-plan-modal{position:fixed;inset:0;z-index:3000;background:#3c1e2d73;display:flex;align-items:flex-end;justify-content:center;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}',
       '#mrd-client-plan-modal .mrd-cp-card{background:#fff;border-radius:24px;padding:18px 16px;width:100%;max-width:540px;max-height:calc(100% - 8px);overflow-y:auto;box-shadow:0 18px 40px -10px #501e3259;color:var(--ink,#2b1c12);font-family:var(--fb,system-ui,sans-serif);box-sizing:border-box}',
       '#mrd-client-plan-modal *{box-sizing:border-box}',
+      '.mrd-more{flex-basis:100%;margin-top:2px}',
+      '.mrd-more>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}',
+      '.mrd-more>summary::-webkit-details-marker{display:none}',
+      '.mrd-more-caret{display:inline-block;transition:transform .15s}',
+      '.mrd-more[open]>summary .mrd-more-caret{transform:rotate(180deg)}',
+      '.mrd-more[open]>summary{background:#fff1e0;border-color:#F7A440}',
+      '.mrd-more-body{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:10px;border:1px dashed #e6cfc0;border-radius:14px;background:#fffaf6}',
+      '.mrd-more-danger{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid #f1dfd3}',
+      '.mrd-more-danger:before{content:"Acciones delicadas";flex-basis:100%;font-size:11px;font-weight:800;color:#b42318;letter-spacing:.2px}',
+      '@media (min-width:1024px){#app:has(#v-admin:not([hidden]) #tab-nav:not([hidden])){max-width:1180px}#app:has(#v-admin:not([hidden]) #tab-nav:not([hidden])) #mrd-list-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}#app:has(#v-admin:not([hidden]) #tab-nav:not([hidden])) #mrd-list-body>.mrd-row-card{margin-bottom:0}#app:has(#v-admin:not([hidden]) #tab-nav:not([hidden])) .mrd-admin-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}',
+      '.mrd-home-stack{display:flex;flex-direction:column}',
+      '@media (max-width:1023px){.mrd-home-stack .mrd-home-dl{order:2}.mrd-home-stack .mrd-home-plan{order:1}.mrd-home-stack .mrd-home-dl .mrd-dl-ver{font-size:20px}}',
+      '@media (min-width:1024px){#mrd-client-plan-modal .mrd-cp-card{max-width:min(1080px,calc(100vw - 64px));padding:22px 26px}#mrd-client-plan-modal .mrd-home-stack{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}#mrd-client-plan-modal .mrd-home-stack>.mrd-home-dl,#mrd-client-plan-modal .mrd-home-stack>.mrd-home-plan{height:calc(100% - 12px)}#mrd-client-plan-modal .mrd-csubtabs{max-width:760px}}',
       '.mrd-cp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 4px}',
       '.mrd-cp-head h2{margin:0;font-size:20px}',
       '.mrd-cp-x{border:0;background:#fff1e0;color:#b5620c;border-radius:999px;width:34px;height:34px;font-size:18px;font-weight:800;cursor:pointer;flex:none}',
@@ -3764,7 +3781,7 @@
       + mrdClientSubtabsHtml('home')
       + '<p class="mrd-cp-sub">MacroRD Browser: descarga, tu plan, tus PCs, licencias y pagos en un solo lugar.</p>'
       + renderAnnouncementBannerHtml(state.announcement)
-      + expiryBannerHtml + dlHtml + planHtml + devicesHtml + licensesHtml + guideHtml + paysHtml + supportHtml
+      + expiryBannerHtml + '<div class="mrd-home-stack">' + planHtml + dlHtml + '</div>' + devicesHtml + licensesHtml + guideHtml + paysHtml + supportHtml
       + '<button type="button" class="mrd-cp-close" data-mrd-cp-close="1">Cerrar / Ver mis Bots</button>';
   }
 
