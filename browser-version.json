@@ -1,17 +1,14 @@
 {
   "ok": true,
-  "version": "2.10.6",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.6/MacroRD-Browser-Setup-2.10.6.exe",
-  "sha256": "ad027c7caf023f878628e1b3190466d77b9a38e85912ca61fb0d5de539a78e7d",
-  "sizeBytes": 92510915,
+  "version": "2.10.7",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.7/MacroRD-Browser-Setup-2.10.7.exe",
+  "sha256": "c5a180053f1362c7d5ef20b21dd3cbeb5b63deb26634e0dc760cec06ca42af1d",
+  "sizeBytes": 92509055,
   "releaseDate": "2026-12-27",
   "notes": [
-    "Diagnóstico rápido con botones de reparación y reporte para soporte sin tokens ni contraseñas",
-    "Rotar IP de proxies móviles en 1 clic desde el perfil y desde el Gestor de Proxies",
-    "Reparar perfiles bloqueados limpiando bloqueos huérfanos de Chromium sin tocar cookies ni sesiones",
-    "Si esta PC fue desvinculada, se cierra la sesión local sin borrar perfiles, cookies ni datos",
-    "Reapertura sin pestaña duplicada, también para chrome://newtab y URL de inicio repetidas",
-    "Más protección del Candado VIP en proxies, respaldos y papelera",
-    "Permisos de equipo al borrar, limpiar, rotar y exportar proxies en el Gestor de Proxies"
+    "Botón Ayuda con el mismo asistente de IA de ghostdr.app",
+    "Fuegos artificiales de Año Nuevo más visibles sin tapar textos ni botones",
+    "Saludo ¡Feliz Año Nuevo 2027! en la pantalla de entrar y en el panel",
+    "El asistente de ayuda conoce Navegadores, planes, pagos, PCs, equipos, licencias y cupones"
   ]
 }
