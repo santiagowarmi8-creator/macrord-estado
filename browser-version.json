@@ -1,12 +1,12 @@
 {
   "ok": true,
-  "version": "2.10.8",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.8/MacroRD-Browser-Setup-2.10.8.exe",
-  "sha256": "8a2e2ec201f2b48001a231e7655a2418c7c12a0583020fb793ba61fbe8b89d10",
-  "sizeBytes": 92498944,
+  "version": "2.10.9",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.9/MacroRD-Browser-Setup-2.10.9.exe",
+  "sha256": "d6e7db98bd4fe47af34da3e27678dd2bdb1081e99f00abd12fe8774baced0006",
+  "sizeBytes": 92528893,
   "releaseDate": "2026-12-28",
   "notes": [
-    "Aviso de ¡Buenos días! con un versículo bíblico (Reina-Valera 1909), una vez al día en la mañana",
-    "Interruptor para activar o desactivar el aviso en Configuración, junto a Modo Año Nuevo"
+    "Notificación del sistema ¡Buenos días! con un versículo bíblico (Reina-Valera 1909), una vez cada mañana mientras la app está abierta",
+    "Interruptor en Configuración, junto a Modo Año Nuevo"
   ]
 }
