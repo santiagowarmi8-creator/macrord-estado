@@ -1,14 +1,12 @@
 {
   "ok": true,
-  "version": "2.10.7",
-  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.7/MacroRD-Browser-Setup-2.10.7.exe",
-  "sha256": "c5a180053f1362c7d5ef20b21dd3cbeb5b63deb26634e0dc760cec06ca42af1d",
-  "sizeBytes": 92509055,
-  "releaseDate": "2026-12-27",
+  "version": "2.10.8",
+  "installerUrl": "https://github.com/santiagowarmi8-creator/macrord-estado/releases/download/browser-v2.10.8/MacroRD-Browser-Setup-2.10.8.exe",
+  "sha256": "8a2e2ec201f2b48001a231e7655a2418c7c12a0583020fb793ba61fbe8b89d10",
+  "sizeBytes": 92498944,
+  "releaseDate": "2026-12-28",
   "notes": [
-    "Botón Ayuda con el mismo asistente de IA de ghostdr.app",
-    "Fuegos artificiales de Año Nuevo más visibles sin tapar textos ni botones",
-    "Saludo ¡Feliz Año Nuevo 2027! en la pantalla de entrar y en el panel",
-    "El asistente de ayuda conoce Navegadores, planes, pagos, PCs, equipos, licencias y cupones"
+    "Aviso de ¡Buenos días! con un versículo bíblico (Reina-Valera 1909), una vez al día en la mañana",
+    "Interruptor para activar o desactivar el aviso en Configuración, junto a Modo Año Nuevo"
   ]
 }
